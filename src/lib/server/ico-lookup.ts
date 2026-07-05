@@ -1,4 +1,5 @@
 const RPO_BASE = 'https://api.statistics.sk/rpo/v1';
+const ORSF_BASE = 'https://api.orsf.sk/v1';
 
 interface TimedValue<T> {
 	value: T;
@@ -29,6 +30,8 @@ export interface IcoLookupResult {
 	city: string;
 	country: string;
 	legalForm: string;
+	dic: string;
+	icDph: string;
 }
 
 function current<T extends { validTo?: string }>(values: T[] | undefined): T | undefined {
@@ -56,6 +59,29 @@ export async function lookupIco(ico: string, fetcher: typeof fetch = fetch): Pro
 	const normalized = ico.replace(/\s/g, '');
 	if (!/^\d{8}$/.test(normalized)) throw new Error('IČO must contain exactly 8 digits');
 
+	try {
+		const company = await getJson<{
+			name?: string;
+			dic?: string | null;
+			icDph?: string | null;
+			legalForm?: string | null;
+			address?: { street?: string; postalCode?: string; psc?: string; city?: string; country?: string };
+		}>(`${ORSF_BASE}/companies/${normalized}`, fetcher);
+		return {
+			ico: normalized,
+			name: company.name ?? '',
+			street: company.address?.street ?? '',
+			zip: company.address?.postalCode ?? company.address?.psc ?? '',
+			city: company.address?.city ?? '',
+			country: company.address?.country ?? 'SK',
+			legalForm: company.legalForm ?? '',
+			dic: company.dic ?? '',
+			icDph: company.icDph ?? ''
+		};
+	} catch {
+		// ORSF is a convenient beta aggregator; retain the official RPO as a fallback.
+	}
+
 	const search = await getJson<{ results?: { id: number }[] }>(
 		`${RPO_BASE}/search?identifier=${encodeURIComponent(normalized)}`,
 		fetcher
@@ -74,6 +100,8 @@ export async function lookupIco(ico: string, fetcher: typeof fetch = fetch): Pro
 		zip: address?.postalCodes?.[0] ?? '',
 		city: address?.municipality?.value ?? '',
 		country: address?.country?.code === '703' ? 'SK' : '',
-		legalForm: current(entity.legalForms)?.value.value ?? ''
+		legalForm: current(entity.legalForms)?.value.value ?? '',
+		dic: '',
+		icDph: ''
 	};
 }

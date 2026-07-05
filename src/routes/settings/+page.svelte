@@ -1,20 +1,6 @@
 <script lang="ts">
+	import IcoLookupButton from '$lib/components/IcoLookupButton.svelte';
 	let { data, form } = $props();
-	let lookupMessage = $state('');
-
-	async function lookup(event: MouseEvent) {
-		event.preventDefault();
-		const ico = (document.querySelector('#ico') as HTMLInputElement).value;
-		lookupMessage = 'Hľadám…';
-		const response = await fetch(`/api/ico/${ico}`);
-		const result = await response.json();
-		if (!response.ok) { lookupMessage = result.message; return; }
-		for (const key of ['name', 'street', 'zip', 'city', 'country']) {
-			const input = document.querySelector(`#${key}`) as HTMLInputElement | null;
-			if (input && result[key]) input.value = result[key];
-		}
-		lookupMessage = 'Údaje doplnené';
-	}
 </script>
 
 <div class="mb-6"><h1 class="page-title">Nastavenia</h1><p class="muted mt-1">Firemné údaje, platby a predvolené hodnoty faktúr.</p></div>
@@ -24,8 +10,7 @@
 	<section class="card grid gap-4">
 		<h2 class="text-lg font-bold">Dodávateľ</h2>
 		<label class="field">Názov firmy<input id="name" name="name" required value={data.company.name} /></label>
-		<div class="grid grid-cols-[1fr_auto] items-end gap-2"><label class="field">IČO<input id="ico" name="ico" inputmode="numeric" value={data.company.ico} /></label><button class="btn-secondary" onclick={lookup}>Doplniť</button></div>
-		{#if lookupMessage}<p class="muted">{lookupMessage}</p>{/if}
+		<div class="grid grid-cols-[1fr_auto] items-end gap-2"><label class="field">IČO<input id="ico" name="ico" inputmode="numeric" value={data.company.ico} /></label><IcoLookupButton /></div>
 		<div class="grid gap-4 sm:grid-cols-2"><label class="field">DIČ<input name="dic" value={data.company.dic} /></label><label class="field">IČ DPH<input name="icDph" value={data.company.icDph} /></label></div>
 		<label class="field">Ulica a číslo<input id="street" name="street" value={data.company.street} /></label>
 		<div class="grid grid-cols-2 gap-4"><label class="field">PSČ<input id="zip" name="zip" value={data.company.zip} /></label><label class="field">Mesto<input id="city" name="city" value={data.company.city} /></label></div>

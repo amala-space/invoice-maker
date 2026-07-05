@@ -27,41 +27,28 @@ describe('PAY by square', () => {
 });
 
 describe('IČO lookup', () => {
-	test('searches by IČO, fetches the internal entity id, and maps current values', async () => {
-		const fetcher = vi
-			.fn<typeof fetch>()
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ results: [{ id: 42, identifiers: [{ value: '31322832' }] }] }))
-			)
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						fullNames: [{ value: 'Starý názov', validTo: '2020-01-01' }, { value: 'SLOVNAFT, a.s.' }],
-						addresses: [
-							{
-								street: 'Vlčie hrdlo',
-								buildingNumber: '1',
-								postalCodes: ['82412'],
-								municipality: { value: 'Bratislava' },
-								country: { code: '703' }
-							}
-						],
-						legalForms: [{ value: { value: 'Akciová spoločnosť' } }]
-					})
-				)
-			);
+	test('uses the developer-friendly ORSF endpoint and maps invoice fields', async () => {
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			new Response(JSON.stringify({
+				ico: '31322832', name: 'SLOVNAFT, a.s.', dic: '2020372640', icDph: 'SK2020372640',
+				address: { street: 'Vlčie hrdlo 1', postalCode: '82107', city: 'Bratislava', country: 'SK' },
+				legalForm: 'akciová spoločnosť'
+			}))
+		);
 
 		await expect(lookupIco('31322832', fetcher)).resolves.toEqual({
 			ico: '31322832',
 			name: 'SLOVNAFT, a.s.',
 			street: 'Vlčie hrdlo 1',
-			zip: '82412',
+			zip: '82107',
 			city: 'Bratislava',
 			country: 'SK',
-			legalForm: 'Akciová spoločnosť'
+			legalForm: 'akciová spoločnosť',
+			dic: '2020372640',
+			icDph: 'SK2020372640'
 		});
-		expect(fetcher.mock.calls[0][0].toString()).toContain('search?identifier=31322832');
-		expect(fetcher.mock.calls[1][0].toString()).toContain('/entity/42');
+		expect(fetcher).toHaveBeenCalledOnce();
+		expect(fetcher.mock.calls[0][0].toString()).toContain('api.orsf.sk/v1/companies/31322832');
 	});
 
 	test('rejects malformed IČO before calling the registry', async () => {
