@@ -107,6 +107,38 @@ export function listInvoices(): Invoice[] {
 	);
 }
 
+export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
+	const invoice = getInvoice(id);
+	if (!invoice) return null;
+	if (invoice.status !== 'draft') throw new Error('Only a draft invoice can be updated');
+	if (!getCustomer(input.customerId)) throw new Error('Customer not found');
+	getDb()
+		.prepare(
+			`UPDATE invoices SET customer_id = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
+			 vat_mode = ?, items = ?, note = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
+		)
+		.run(
+			input.customerId,
+			input.currency,
+			input.issueDate,
+			input.dueDate,
+			input.deliveryDate,
+			input.vatMode,
+			JSON.stringify(input.items),
+			input.note,
+			nowISO(),
+			id
+		);
+	return getInvoice(id);
+}
+
+export function deleteInvoice(id: string): void {
+	const invoice = getInvoice(id);
+	if (!invoice) return;
+	if (invoice.status !== 'draft') throw new Error('Only a draft invoice can be deleted');
+	getDb().prepare('DELETE FROM invoices WHERE id = ?').run(id);
+}
+
 export function issueInvoice(id: string): Invoice | null {
 	const database = getDb();
 	return database.transaction(() => {

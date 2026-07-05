@@ -1,0 +1,48 @@
+<script lang="ts">
+	let { data, form } = $props();
+	let lookupMessage = $state('');
+
+	async function lookup(event: MouseEvent) {
+		event.preventDefault();
+		const ico = (document.querySelector('#ico') as HTMLInputElement).value;
+		lookupMessage = 'Hľadám…';
+		const response = await fetch(`/api/ico/${ico}`);
+		const result = await response.json();
+		if (!response.ok) { lookupMessage = result.message; return; }
+		for (const key of ['name', 'street', 'zip', 'city', 'country']) {
+			const input = document.querySelector(`#${key}`) as HTMLInputElement | null;
+			if (input && result[key]) input.value = result[key];
+		}
+		lookupMessage = 'Údaje doplnené';
+	}
+</script>
+
+<div class="mb-6"><h1 class="page-title">Nastavenia</h1><p class="muted mt-1">Firemné údaje, platby a predvolené hodnoty faktúr.</p></div>
+{#if form?.message}<p class="mb-4 rounded-xl bg-rose-50 p-3 text-rose-700">{form.message}</p>{/if}
+{#if form?.success}<p class="mb-4 rounded-xl bg-emerald-50 p-3 text-emerald-700">Nastavenia sú uložené.</p>{/if}
+<form method="POST" class="grid gap-6 lg:grid-cols-2">
+	<section class="card grid gap-4">
+		<h2 class="text-lg font-bold">Dodávateľ</h2>
+		<label class="field">Názov firmy<input id="name" name="name" required value={data.company.name} /></label>
+		<div class="grid grid-cols-[1fr_auto] items-end gap-2"><label class="field">IČO<input id="ico" name="ico" inputmode="numeric" value={data.company.ico} /></label><button class="btn-secondary" onclick={lookup}>Doplniť</button></div>
+		{#if lookupMessage}<p class="muted">{lookupMessage}</p>{/if}
+		<div class="grid gap-4 sm:grid-cols-2"><label class="field">DIČ<input name="dic" value={data.company.dic} /></label><label class="field">IČ DPH<input name="icDph" value={data.company.icDph} /></label></div>
+		<label class="field">Ulica a číslo<input id="street" name="street" value={data.company.street} /></label>
+		<div class="grid grid-cols-2 gap-4"><label class="field">PSČ<input id="zip" name="zip" value={data.company.zip} /></label><label class="field">Mesto<input id="city" name="city" value={data.company.city} /></label></div>
+		<label class="field">Krajina<input id="country" name="country" value={data.company.country} /></label>
+		<div class="grid gap-4 sm:grid-cols-2"><label class="field">E-mail<input name="email" type="email" value={data.company.email} /></label><label class="field">Telefón<input name="phone" value={data.company.phone} /></label></div>
+		<label class="field">Register / zápis<textarea name="register" rows="2">{data.company.register}</textarea></label>
+	</section>
+	<div class="grid content-start gap-6">
+		<section class="card grid gap-4"><h2 class="text-lg font-bold">Platba a DPH</h2>
+			<label class="field">IBAN<input name="iban" value={data.company.iban} /></label><label class="field">BIC / SWIFT<input name="bic" value={data.company.bic} /></label>
+			<label class="field">Režim DPH<select name="vatMode" value={data.company.vatMode}><option value="vat">Platiteľ DPH</option><option value="non_vat">Neplatiteľ DPH</option><option value="reverse_charge">Prenesenie daňovej povinnosti</option></select></label>
+		</section>
+		<section class="card grid gap-4"><h2 class="text-lg font-bold">Predvolené faktúry</h2>
+			<div class="grid gap-4 sm:grid-cols-2"><label class="field">Číslovanie<input name="numberingScheme" value={data.defaults.numberingScheme} /></label><label class="field">Splatnosť (dni)<input name="dueDays" type="number" min="0" value={data.defaults.dueDays} /></label></div>
+			<div class="grid grid-cols-3 gap-4"><label class="field">Mena<input name="currency" value={data.defaults.currency} /></label><label class="field">DPH %<input name="defaultVatRate" type="number" value={data.defaults.defaultVatRate} /></label><label class="field">Jednotka<input name="defaultUnit" value={data.defaults.defaultUnit} /></label></div>
+			<label class="field">Poznámka<textarea name="defaultNote" rows="3">{data.defaults.defaultNote}</textarea></label>
+		</section>
+		<button class="btn-primary w-full sm:w-auto sm:justify-self-end">Uložiť nastavenia</button>
+	</div>
+</form>

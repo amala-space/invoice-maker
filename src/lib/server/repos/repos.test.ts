@@ -7,9 +7,11 @@ import { createCustomer, getCustomer, listCustomers, setCustomerArchived } from 
 import {
 	addPayment,
 	createInvoice,
+	deleteInvoice,
 	getInvoice,
 	issueInvoice,
-	listInvoices
+	listInvoices,
+	updateInvoice
 } from './invoices';
 import { getCompany, getInvoiceDefaults, saveCompany, saveInvoiceDefaults } from './settings';
 
@@ -95,5 +97,27 @@ describe('database and repositories', () => {
 		addPayment(draft.id, { amountCents: 10_000, date: '2026-07-11', note: '' });
 		expect(getInvoice(draft.id)).toMatchObject({ paidCents: 12_300, status: 'paid' });
 		expect(listInvoices()).toHaveLength(1);
+	});
+
+	test('updates and deletes drafts but protects issued invoices', () => {
+		const customer = createCustomer(customerInput);
+		const draft = createInvoice({
+			customerId: customer.id,
+			currency: 'EUR',
+			issueDate: '2026-07-05',
+			dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05',
+			vatMode: 'non_vat',
+			items: [],
+			note: ''
+		});
+		expect(updateInvoice(draft.id, { ...draft, note: 'Upravené' })?.note).toBe('Upravené');
+		issueInvoice(draft.id);
+		expect(() => updateInvoice(draft.id, { ...draft, note: 'Neskoro' })).toThrow('draft');
+		expect(() => deleteInvoice(draft.id)).toThrow('draft');
+
+		const disposable = createInvoice({ ...draft, customerId: customer.id });
+		deleteInvoice(disposable.id);
+		expect(getInvoice(disposable.id)).toBeNull();
 	});
 });

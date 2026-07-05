@@ -1,0 +1,34 @@
+import type { LineItem, VatMode } from '$lib/domain/types';
+
+export function text(data: FormData, key: string): string {
+	return String(data.get(key) ?? '').trim();
+}
+
+export function numberValue(data: FormData, key: string, fallback = 0): number {
+	const value = Number(data.get(key));
+	return Number.isFinite(value) ? value : fallback;
+}
+
+export function parseItems(data: FormData): LineItem[] {
+	const descriptions = data.getAll('itemDescription').map(String);
+	const quantities = data.getAll('itemQuantity').map(Number);
+	const units = data.getAll('itemUnit').map(String);
+	const prices = data.getAll('itemPrice').map(Number);
+	const rates = data.getAll('itemVatRate').map(Number);
+	const discounts = data.getAll('itemDiscount').map(Number);
+	return descriptions
+		.map((description, index) => ({
+			description: description.trim(),
+			quantity: quantities[index] || 0,
+			unit: units[index] || 'ks',
+			unitPriceCents: Math.round((prices[index] || 0) * 100),
+			vatRate: rates[index] || 0,
+			discountPct: discounts[index] || 0
+		}))
+		.filter((item) => item.description);
+}
+
+export function vatMode(data: FormData, key = 'vatMode'): VatMode {
+	const value = text(data, key);
+	return value === 'vat' || value === 'reverse_charge' ? value : 'non_vat';
+}
