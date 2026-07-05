@@ -44,8 +44,7 @@ export interface CompanyProfile {
 	logoPath?: string;
 }
 
-export interface Customer {
-	id: string;
+export interface CustomerDetails {
 	name: string;
 	ico: string;
 	dic: string;
@@ -57,6 +56,10 @@ export interface Customer {
 	email: string;
 	phone: string;
 	tags: string[];
+}
+
+export interface Customer extends CustomerDetails {
+	id: string;
 	archived: boolean;
 	createdAt: string;
 	updatedAt: string;
@@ -76,8 +79,8 @@ export interface Invoice {
 	id: string;
 	number: string | null;
 	status: InvoiceStatus;
-	customerId: string;
-	customerSnapshot: Customer | null;
+	customerId: string | null;
+	customerSnapshot: CustomerDetails | null;
 	supplierSnapshot: CompanyProfile | null;
 	currency: string;
 	issueDate: string;

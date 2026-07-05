@@ -79,6 +79,45 @@ const MIGRATIONS: string[] = [
 		note TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX idx_payments_invoice ON payments(invoice_id);
+	`,
+	`
+	CREATE TABLE invoices_new (
+		id TEXT PRIMARY KEY,
+		number TEXT UNIQUE,
+		status TEXT NOT NULL DEFAULT 'draft',
+		customer_id TEXT REFERENCES customers(id),
+		customer_snapshot TEXT,
+		supplier_snapshot TEXT,
+		currency TEXT NOT NULL DEFAULT 'EUR',
+		issue_date TEXT NOT NULL DEFAULT '',
+		due_date TEXT NOT NULL DEFAULT '',
+		delivery_date TEXT NOT NULL DEFAULT '',
+		vat_mode TEXT NOT NULL DEFAULT 'vat',
+		items TEXT NOT NULL DEFAULT '[]',
+		note TEXT NOT NULL DEFAULT '',
+		variable_symbol TEXT NOT NULL DEFAULT '',
+		totals TEXT NOT NULL DEFAULT '{}',
+		paid_cents INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	INSERT INTO invoices_new SELECT * FROM invoices;
+
+	CREATE TABLE payments_new (
+		id TEXT PRIMARY KEY,
+		invoice_id TEXT NOT NULL REFERENCES invoices_new(id) ON DELETE CASCADE,
+		amount_cents INTEGER NOT NULL,
+		date TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT ''
+	);
+	INSERT INTO payments_new SELECT * FROM payments;
+	DROP TABLE payments;
+	DROP TABLE invoices;
+	ALTER TABLE invoices_new RENAME TO invoices;
+	ALTER TABLE payments_new RENAME TO payments;
+	CREATE INDEX idx_invoices_status ON invoices(status);
+	CREATE INDEX idx_invoices_customer ON invoices(customer_id);
+	CREATE INDEX idx_payments_invoice ON payments(invoice_id);
 	`
 ];
 

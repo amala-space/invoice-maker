@@ -1,6 +1,6 @@
 import { calcTotals } from '$lib/domain/invoice-calc';
 import { nextInvoiceNumber, variableSymbolFrom } from '$lib/domain/numbering';
-import type { Invoice, InvoiceTotals, LineItem, VatMode } from '$lib/domain/types';
+import type { CustomerDetails, Invoice, InvoiceTotals, LineItem, VatMode } from '$lib/domain/types';
 import { nanoid } from 'nanoid';
 import { getDb, nowISO } from '../db';
 import { getCustomer } from './customers';
@@ -10,7 +10,7 @@ interface InvoiceRow {
 	id: string;
 	number: string | null;
 	status: Invoice['status'];
-	customer_id: string;
+	customer_id: string | null;
 	customer_snapshot: string | null;
 	supplier_snapshot: string | null;
 	currency: string;
@@ -28,7 +28,8 @@ interface InvoiceRow {
 }
 
 export interface InvoiceInput {
-	customerId: string;
+	customerId: string | null;
+	customerSnapshot?: CustomerDetails | null;
 	currency: string;
 	issueDate: string;
 	dueDate: string;
@@ -71,18 +72,22 @@ function toInvoice(row: InvoiceRow): Invoice {
 }
 
 export function createInvoice(input: InvoiceInput): Invoice {
-	if (!getCustomer(input.customerId)) throw new Error('Customer not found');
+	if (input.customerId && !getCustomer(input.customerId)) throw new Error('Customer not found');
+	if (!input.customerId && !input.customerSnapshot?.name.trim()) {
+		throw new Error('Customer or customer snapshot is required');
+	}
 	const id = nanoid();
 	const now = nowISO();
 	getDb()
 		.prepare(
 			`INSERT INTO invoices
-			(id, customer_id, currency, issue_date, due_date, delivery_date, vat_mode, items, note, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
 			input.customerId,
+			input.customerSnapshot ? JSON.stringify(input.customerSnapshot) : null,
 			input.currency,
 			input.issueDate,
 			input.dueDate,
@@ -111,14 +116,16 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	const invoice = getInvoice(id);
 	if (!invoice) return null;
 	if (invoice.status !== 'draft') throw new Error('Only a draft invoice can be updated');
-	if (!getCustomer(input.customerId)) throw new Error('Customer not found');
+	if (input.customerId && !getCustomer(input.customerId)) throw new Error('Customer not found');
+	if (!input.customerId && !input.customerSnapshot?.name.trim()) throw new Error('Customer snapshot is required');
 	getDb()
 		.prepare(
-			`UPDATE invoices SET customer_id = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
+			`UPDATE invoices SET customer_id = ?, customer_snapshot = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
 			 vat_mode = ?, items = ?, note = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
 		)
 		.run(
 			input.customerId,
+			input.customerSnapshot ? JSON.stringify(input.customerSnapshot) : null,
 			input.currency,
 			input.issueDate,
 			input.dueDate,
@@ -145,7 +152,7 @@ export function issueInvoice(id: string): Invoice | null {
 		const invoice = getInvoice(id);
 		if (!invoice) return null;
 		if (invoice.status !== 'draft') return invoice;
-		const customer = getCustomer(invoice.customerId);
+		const customer = invoice.customerId ? getCustomer(invoice.customerId) : invoice.customerSnapshot;
 		if (!customer) throw new Error('Customer not found');
 		const year = Number(invoice.issueDate.slice(0, 4));
 		if (!Number.isInteger(year)) throw new Error('Issue date is required');

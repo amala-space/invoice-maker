@@ -45,7 +45,7 @@ afterEach(() => {
 describe('database and repositories', () => {
 	test('migrates a new database once and enables foreign keys', () => {
 		const db = getDb();
-		expect(db.pragma('user_version', { simple: true })).toBe(1);
+		expect(db.pragma('user_version', { simple: true })).toBe(2);
 		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
 		expect(() => getDb()).not.toThrow();
 	});
@@ -119,5 +119,28 @@ describe('database and repositories', () => {
 		const disposable = createInvoice({ ...draft, customerId: customer.id });
 		deleteInvoice(disposable.id);
 		expect(getInvoice(disposable.id)).toBeNull();
+	});
+
+	test('issues an invoice-only customer snapshot without creating a customer', () => {
+		const snapshot = { ...customerInput };
+		const draft = createInvoice({
+			customerId: null,
+			customerSnapshot: snapshot,
+			currency: 'EUR',
+			issueDate: '2026-07-05',
+			dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05',
+			vatMode: 'non_vat',
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 5_000, vatRate: 0, discountPct: 0 }],
+			note: ''
+		});
+
+		expect(draft).toMatchObject({ customerId: null, customerSnapshot: snapshot });
+		expect(listCustomers({ includeArchived: true })).toHaveLength(0);
+		expect(issueInvoice(draft.id)).toMatchObject({
+			status: 'issued',
+			customerId: null,
+			customerSnapshot: snapshot
+		});
 	});
 });
