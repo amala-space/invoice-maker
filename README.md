@@ -1,42 +1,47 @@
-# sv
+# InvoiceOS
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Local-only invoicing app for Slovak freelancers and small businesses. All data lives in a folder on disk — no cloud, no account.
 
-## Creating a project
+## Features
 
-If you're seeing this, you've probably already done this step. Congrats!
+- Invoice creation with VAT modes: platiteľ DPH, neplatiteľ, prenesenie daňovej povinnosti (reverse charge)
+- Numbering schemes (`YYYY####`, `FA-YYYY/###`, …), per-year sequences, variable symbol
+- Customer management with IČO lookup from the Slovak business registry (RPO)
+- PAY by square QR code on every invoice
+- Server-side PDF generation (Puppeteer/Chromium) + print view fallback
+- Payments (partial + full), overdue tracking, dashboard stats
 
-```sh
-# create a new project
-npx sv create my-app
+## Data storage
+
+Everything is stored under `DATA_DIR` (default `./data`):
+
+```
+data/
+  invoiceos.db   # SQLite database (customers, invoices, payments, settings)
+  pdfs/          # generated invoice PDFs
 ```
 
-To recreate this project with the same configuration:
+Point `DATA_DIR` at any folder (e.g. a synced desktop folder) to keep your records there. Back up by copying the folder.
 
-```sh
-# recreate this project
-npx sv@0.16.2 create --template minimal --types ts --no-install app
+## Development
+
+```bash
+pnpm install
+pnpm dev
 ```
 
-## Developing
+## Production (local)
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```bash
+pnpm build
+DATA_DIR=~/Documents/InvoiceOS PORT=4173 ORIGIN=http://127.0.0.1:4173 node build
 ```
 
-## Building
+`ORIGIN` must match the URL you open in the browser, otherwise form submissions are rejected (SvelteKit CSRF protection).
 
-To create a production version of your app:
+## Tests
 
-```sh
-npm run build
+```bash
+pnpm test        # vitest
+pnpm check       # svelte-check
 ```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
