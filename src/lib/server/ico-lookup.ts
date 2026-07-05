@@ -34,6 +34,14 @@ export interface IcoLookupResult {
 	icDph: string;
 }
 
+export interface CompanySearchResult {
+	ico: string;
+	name: string;
+	city: string;
+	legalForm: string;
+	status: string;
+}
+
 function current<T extends { validTo?: string }>(values: T[] | undefined): T | undefined {
 	return values?.find((value) => !value.validTo) ?? values?.at(-1);
 }
@@ -53,6 +61,26 @@ async function getJson<T>(url: string, fetcher: typeof fetch): Promise<T> {
 		throw new Error('Register is temporarily unavailable');
 	}
 	return (await response.json()) as T;
+}
+
+export async function searchCompanies(
+	query: string,
+	fetcher: typeof fetch = fetch
+): Promise<CompanySearchResult[]> {
+	const normalized = query.trim();
+	if (normalized.length < 2) return [];
+	const response = await getJson<{
+		hits?: Array<{ ico?: string; name?: string; city?: string; legalForm?: string; status?: string }>;
+	}>(`${ORSF_BASE}/search?q=${encodeURIComponent(normalized)}&limit=10`, fetcher);
+	return (response.hits ?? [])
+		.filter((company): company is typeof company & { ico: string; name: string } => Boolean(company.ico && company.name))
+		.map((company) => ({
+			ico: company.ico,
+			name: company.name,
+			city: company.city ?? '',
+			legalForm: company.legalForm ?? '',
+			status: company.status ?? ''
+		}));
 }
 
 export async function lookupIco(ico: string, fetcher: typeof fetch = fetch): Promise<IcoLookupResult> {

@@ -1,6 +1,6 @@
 import { decode } from 'bysquare/pay';
 import { describe, expect, test, vi } from 'vitest';
-import { lookupIco } from './ico-lookup';
+import { lookupIco, searchCompanies } from './ico-lookup';
 import { createPayBySquare } from './paybysquare';
 
 describe('PAY by square', () => {
@@ -55,5 +55,16 @@ describe('IČO lookup', () => {
 		const fetcher = vi.fn<typeof fetch>();
 		await expect(lookupIco('abc', fetcher)).rejects.toThrow('8 digits');
 		expect(fetcher).not.toHaveBeenCalled();
+	});
+
+	test('searches ORSF by company name and maps concise registry results', async () => {
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({
+			hits: [{ ico: '31322832', name: 'SLOVNAFT, a.s.', city: 'Bratislava', legalForm: 'akciová spoločnosť', status: 'aktívna' }]
+		})));
+
+		await expect(searchCompanies('slovnaft', fetcher)).resolves.toEqual([
+			{ ico: '31322832', name: 'SLOVNAFT, a.s.', city: 'Bratislava', legalForm: 'akciová spoločnosť', status: 'aktívna' }
+		]);
+		expect(fetcher.mock.calls[0][0].toString()).toContain('/search?q=slovnaft');
 	});
 });
