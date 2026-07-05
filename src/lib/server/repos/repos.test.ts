@@ -9,6 +9,7 @@ import {
 	createInvoice,
 	deleteInvoice,
 	getInvoice,
+	getDashboardStats,
 	issueInvoice,
 	listInvoices,
 	updateInvoice
@@ -141,6 +142,25 @@ describe('database and repositories', () => {
 			status: 'issued',
 			customerId: null,
 			customerSnapshot: snapshot
+		});
+	});
+
+	test('aggregates unpaid, overdue, and revenue dashboard totals', () => {
+		const customer = createCustomer(customerInput);
+		const invoice = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-10',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat',
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 0, discountPct: 0 }], note: ''
+		});
+		issueInvoice(invoice.id);
+		addPayment(invoice.id, { amountCents: 2_000, date: '2026-07-08', note: '' });
+
+		expect(getDashboardStats('2026-07-20')).toMatchObject({
+			unpaidCents: 8_000,
+			overdueCents: 8_000,
+			overdueCount: 1,
+			revenueMonthCents: 10_000,
+			revenueYearCents: 10_000
 		});
 	});
 });

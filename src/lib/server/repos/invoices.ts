@@ -112,6 +112,61 @@ export function listInvoices(): Invoice[] {
 	);
 }
 
+export interface DashboardStats {
+	unpaidCents: number;
+	overdueCents: number;
+	overdueCount: number;
+	revenueMonthCents: number;
+	revenueYearCents: number;
+	recentInvoices: Invoice[];
+	topCustomers: Array<{ name: string; totalCents: number; invoiceCount: number }>;
+}
+
+export function getDashboardStats(today: string): DashboardStats {
+	const database = getDb();
+	const amounts = database
+		.prepare(
+			`SELECT
+			 COALESCE(SUM(CASE WHEN status <> 'draft' THEN MAX(json_extract(totals, '$.totalCents') - paid_cents, 0) ELSE 0 END), 0) unpaid_cents,
+			 COALESCE(SUM(CASE WHEN status = 'issued' AND due_date < ? THEN MAX(json_extract(totals, '$.totalCents') - paid_cents, 0) ELSE 0 END), 0) overdue_cents,
+			 COALESCE(SUM(CASE WHEN status = 'issued' AND due_date < ? AND json_extract(totals, '$.totalCents') > paid_cents THEN 1 ELSE 0 END), 0) overdue_count,
+			 COALESCE(SUM(CASE WHEN status <> 'draft' AND substr(issue_date, 1, 7) = substr(?, 1, 7) THEN json_extract(totals, '$.totalCents') ELSE 0 END), 0) revenue_month_cents,
+			 COALESCE(SUM(CASE WHEN status <> 'draft' AND substr(issue_date, 1, 4) = substr(?, 1, 4) THEN json_extract(totals, '$.totalCents') ELSE 0 END), 0) revenue_year_cents
+			 FROM invoices`
+		)
+		.get(today, today, today, today) as {
+		unpaid_cents: number;
+		overdue_cents: number;
+		overdue_count: number;
+		revenue_month_cents: number;
+		revenue_year_cents: number;
+	};
+	const recentInvoices = (
+		database.prepare('SELECT * FROM invoices ORDER BY created_at DESC LIMIT 5').all() as InvoiceRow[]
+	).map(toInvoice);
+	const topCustomers = database
+		.prepare(
+			`SELECT COALESCE(json_extract(customer_snapshot, '$.name'), 'Neznámy zákazník') name,
+			 SUM(json_extract(totals, '$.totalCents')) total_cents, COUNT(*) invoice_count
+			 FROM invoices WHERE status <> 'draft'
+			 GROUP BY name ORDER BY total_cents DESC LIMIT 5`
+		)
+		.all()
+		.map((row) => {
+			const value = row as { name: string; total_cents: number; invoice_count: number };
+			return { name: value.name, totalCents: value.total_cents, invoiceCount: value.invoice_count };
+		});
+	return {
+		unpaidCents: amounts.unpaid_cents,
+		overdueCents: amounts.overdue_cents,
+		overdueCount: amounts.overdue_count,
+		revenueMonthCents: amounts.revenue_month_cents,
+		revenueYearCents: amounts.revenue_year_cents,
+		recentInvoices,
+		topCustomers
+	};
+}
+
 export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	const invoice = getInvoice(id);
 	if (!invoice) return null;
