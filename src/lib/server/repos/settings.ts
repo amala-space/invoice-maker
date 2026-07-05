@@ -1,0 +1,68 @@
+import type { CompanyProfile } from '$lib/domain/types';
+import { getDb } from '../db';
+
+export interface InvoiceDefaults {
+	numberingScheme: string;
+	dueDays: number;
+	currency: string;
+	defaultVatRate: number;
+	defaultNote: string;
+	defaultUnit: string;
+}
+
+export const EMPTY_COMPANY: CompanyProfile = {
+	name: '',
+	ico: '',
+	dic: '',
+	icDph: '',
+	street: '',
+	city: '',
+	zip: '',
+	country: 'SK',
+	email: '',
+	phone: '',
+	iban: '',
+	bic: '',
+	register: '',
+	vatMode: 'non_vat'
+};
+
+export const DEFAULT_INVOICE_DEFAULTS: InvoiceDefaults = {
+	numberingScheme: 'YYYY####',
+	dueDays: 14,
+	currency: 'EUR',
+	defaultVatRate: 23,
+	defaultNote: '',
+	defaultUnit: 'ks'
+};
+
+function getSetting<T>(key: string, fallback: T): T {
+	const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get(key) as
+		| { value: string }
+		| undefined;
+	return row ? { ...fallback, ...JSON.parse(row.value) } : fallback;
+}
+
+function saveSetting(key: string, value: unknown): void {
+	getDb()
+		.prepare(
+			'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+		)
+		.run(key, JSON.stringify(value));
+}
+
+export function getCompany(): CompanyProfile {
+	return getSetting('company', EMPTY_COMPANY);
+}
+
+export function saveCompany(company: CompanyProfile): void {
+	saveSetting('company', company);
+}
+
+export function getInvoiceDefaults(): InvoiceDefaults {
+	return getSetting('invoiceDefaults', DEFAULT_INVOICE_DEFAULTS);
+}
+
+export function saveInvoiceDefaults(defaults: InvoiceDefaults): void {
+	saveSetting('invoiceDefaults', defaults);
+}

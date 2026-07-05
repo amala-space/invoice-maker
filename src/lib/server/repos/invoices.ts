@@ -1,0 +1,173 @@
+import { calcTotals } from '$lib/domain/invoice-calc';
+import { nextInvoiceNumber, variableSymbolFrom } from '$lib/domain/numbering';
+import type { Invoice, InvoiceTotals, LineItem, VatMode } from '$lib/domain/types';
+import { nanoid } from 'nanoid';
+import { getDb, nowISO } from '../db';
+import { getCustomer } from './customers';
+import { getCompany, getInvoiceDefaults } from './settings';
+
+interface InvoiceRow {
+	id: string;
+	number: string | null;
+	status: Invoice['status'];
+	customer_id: string;
+	customer_snapshot: string | null;
+	supplier_snapshot: string | null;
+	currency: string;
+	issue_date: string;
+	due_date: string;
+	delivery_date: string;
+	vat_mode: VatMode;
+	items: string;
+	note: string;
+	variable_symbol: string;
+	totals: string;
+	paid_cents: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface InvoiceInput {
+	customerId: string;
+	currency: string;
+	issueDate: string;
+	dueDate: string;
+	deliveryDate: string;
+	vatMode: VatMode;
+	items: LineItem[];
+	note: string;
+}
+
+function parseJson<T>(value: string | null, fallback: T): T {
+	return value ? (JSON.parse(value) as T) : fallback;
+}
+
+function toInvoice(row: InvoiceRow): Invoice {
+	return {
+		id: row.id,
+		number: row.number,
+		status: row.status,
+		customerId: row.customer_id,
+		customerSnapshot: parseJson(row.customer_snapshot, null),
+		supplierSnapshot: parseJson(row.supplier_snapshot, null),
+		currency: row.currency,
+		issueDate: row.issue_date,
+		dueDate: row.due_date,
+		deliveryDate: row.delivery_date,
+		vatMode: row.vat_mode,
+		items: parseJson(row.items, []),
+		note: row.note,
+		variableSymbol: row.variable_symbol,
+		totals: parseJson<InvoiceTotals>(row.totals, {
+			subtotalCents: 0,
+			vatCents: 0,
+			totalCents: 0,
+			recap: []
+		}),
+		paidCents: row.paid_cents,
+		createdAt: row.created_at,
+		updatedAt: row.updated_at
+	};
+}
+
+export function createInvoice(input: InvoiceInput): Invoice {
+	if (!getCustomer(input.customerId)) throw new Error('Customer not found');
+	const id = nanoid();
+	const now = nowISO();
+	getDb()
+		.prepare(
+			`INSERT INTO invoices
+			(id, customer_id, currency, issue_date, due_date, delivery_date, vat_mode, items, note, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		)
+		.run(
+			id,
+			input.customerId,
+			input.currency,
+			input.issueDate,
+			input.dueDate,
+			input.deliveryDate,
+			input.vatMode,
+			JSON.stringify(input.items),
+			input.note,
+			now,
+			now
+		);
+	return getInvoice(id)!;
+}
+
+export function getInvoice(id: string): Invoice | null {
+	const row = getDb().prepare('SELECT * FROM invoices WHERE id = ?').get(id) as InvoiceRow | undefined;
+	return row ? toInvoice(row) : null;
+}
+
+export function listInvoices(): Invoice[] {
+	return (getDb().prepare('SELECT * FROM invoices ORDER BY created_at DESC').all() as InvoiceRow[]).map(
+		toInvoice
+	);
+}
+
+export function issueInvoice(id: string): Invoice | null {
+	const database = getDb();
+	return database.transaction(() => {
+		const invoice = getInvoice(id);
+		if (!invoice) return null;
+		if (invoice.status !== 'draft') return invoice;
+		const customer = getCustomer(invoice.customerId);
+		if (!customer) throw new Error('Customer not found');
+		const year = Number(invoice.issueDate.slice(0, 4));
+		if (!Number.isInteger(year)) throw new Error('Issue date is required');
+		const scheme = getInvoiceDefaults().numberingScheme;
+		const existing = database
+			.prepare('SELECT number FROM invoices WHERE number IS NOT NULL')
+			.all()
+			.map((row) => (row as { number: string }).number);
+		const number = nextInvoiceNumber(scheme, year, existing);
+		const totals = calcTotals(invoice.items, invoice.vatMode);
+		database
+			.prepare(
+				`UPDATE invoices SET number = ?, status = 'issued', customer_snapshot = ?, supplier_snapshot = ?,
+				 totals = ?, variable_symbol = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
+			)
+			.run(
+				number,
+				JSON.stringify(customer),
+				JSON.stringify(getCompany()),
+				JSON.stringify(totals),
+				variableSymbolFrom(number),
+				nowISO(),
+				id
+			);
+		return getInvoice(id);
+	})();
+}
+
+export function addPayment(
+	invoiceId: string,
+	input: { amountCents: number; date: string; note: string }
+): void {
+	if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+		throw new Error('Payment amount must be a positive number of cents');
+	}
+	const database = getDb();
+	database.transaction(() => {
+		const invoice = getInvoice(invoiceId);
+		if (!invoice || invoice.status === 'draft') throw new Error('Issued invoice not found');
+		database
+			.prepare('INSERT INTO payments (id, invoice_id, amount_cents, date, note) VALUES (?, ?, ?, ?, ?)')
+			.run(nanoid(), invoiceId, input.amountCents, input.date, input.note);
+		const paidCents = (
+			database
+				.prepare('SELECT COALESCE(SUM(amount_cents), 0) total FROM payments WHERE invoice_id = ?')
+				.get(invoiceId) as { total: number }
+		).total;
+		database
+			.prepare('UPDATE invoices SET paid_cents = ?, status = ?, updated_at = ? WHERE id = ?')
+			.run(
+				paidCents,
+				paidCents >= invoice.totals.totalCents ? 'paid' : 'issued',
+				nowISO(),
+				invoiceId
+			);
+	})();
+}

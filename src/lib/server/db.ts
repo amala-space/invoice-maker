@@ -1,0 +1,101 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+
+let db: Database.Database | null = null;
+
+/** All user data lives here: SQLite DB, generated PDFs, logo. User-visible folder. */
+export function dataDir(): string {
+	return process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve('data');
+}
+
+export function getDb(): Database.Database {
+	if (db) return db;
+	const dir = dataDir();
+	fs.mkdirSync(dir, { recursive: true });
+	db = new Database(path.join(dir, 'invoiceos.db'));
+	db.pragma('journal_mode = WAL');
+	db.pragma('foreign_keys = ON');
+	migrate(db);
+	return db;
+}
+
+/** Close and forget the handle so the next getDb() reopens (tests switch DATA_DIR). */
+export function closeDb(): void {
+	db?.close();
+	db = null;
+}
+
+const MIGRATIONS: string[] = [
+	`
+	CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+	CREATE TABLE customers (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		ico TEXT NOT NULL DEFAULT '',
+		dic TEXT NOT NULL DEFAULT '',
+		ic_dph TEXT NOT NULL DEFAULT '',
+		street TEXT NOT NULL DEFAULT '',
+		city TEXT NOT NULL DEFAULT '',
+		zip TEXT NOT NULL DEFAULT '',
+		country TEXT NOT NULL DEFAULT 'SK',
+		email TEXT NOT NULL DEFAULT '',
+		phone TEXT NOT NULL DEFAULT '',
+		tags TEXT NOT NULL DEFAULT '[]',
+		archived INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+
+	CREATE TABLE invoices (
+		id TEXT PRIMARY KEY,
+		number TEXT UNIQUE,
+		status TEXT NOT NULL DEFAULT 'draft',
+		customer_id TEXT NOT NULL REFERENCES customers(id),
+		customer_snapshot TEXT,
+		supplier_snapshot TEXT,
+		currency TEXT NOT NULL DEFAULT 'EUR',
+		issue_date TEXT NOT NULL DEFAULT '',
+		due_date TEXT NOT NULL DEFAULT '',
+		delivery_date TEXT NOT NULL DEFAULT '',
+		vat_mode TEXT NOT NULL DEFAULT 'vat',
+		items TEXT NOT NULL DEFAULT '[]',
+		note TEXT NOT NULL DEFAULT '',
+		variable_symbol TEXT NOT NULL DEFAULT '',
+		totals TEXT NOT NULL DEFAULT '{}',
+		paid_cents INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX idx_invoices_status ON invoices(status);
+	CREATE INDEX idx_invoices_customer ON invoices(customer_id);
+
+	CREATE TABLE payments (
+		id TEXT PRIMARY KEY,
+		invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+		amount_cents INTEGER NOT NULL,
+		date TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX idx_payments_invoice ON payments(invoice_id);
+	`
+];
+
+function migrate(database: Database.Database): void {
+	const version = database.pragma('user_version', { simple: true }) as number;
+	for (let i = version; i < MIGRATIONS.length; i++) {
+		database.transaction(() => {
+			database.exec(MIGRATIONS[i]);
+			database.pragma(`user_version = ${i + 1}`);
+		})();
+	}
+}
+
+export function todayISO(): string {
+	return new Date().toISOString().slice(0, 10);
+}
+
+export function nowISO(): string {
+	return new Date().toISOString();
+}

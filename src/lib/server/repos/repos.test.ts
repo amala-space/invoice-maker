@@ -1,0 +1,99 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { closeDb, getDb } from '../db';
+import { createCustomer, getCustomer, listCustomers, setCustomerArchived } from './customers';
+import {
+	addPayment,
+	createInvoice,
+	getInvoice,
+	issueInvoice,
+	listInvoices
+} from './invoices';
+import { getCompany, getInvoiceDefaults, saveCompany, saveInvoiceDefaults } from './settings';
+
+let dir: string;
+
+const customerInput = {
+	name: 'Acme s. r. o.',
+	ico: '12345678',
+	dic: '2020123456',
+	icDph: 'SK2020123456',
+	street: 'Hlavná 1',
+	city: 'Bratislava',
+	zip: '811 01',
+	country: 'SK',
+	email: 'office@acme.test',
+	phone: '',
+	tags: ['stály']
+};
+
+beforeEach(() => {
+	dir = fs.mkdtempSync(path.join(os.tmpdir(), 'invoiceos-'));
+	process.env.DATA_DIR = dir;
+});
+
+afterEach(() => {
+	closeDb();
+	delete process.env.DATA_DIR;
+	fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('database and repositories', () => {
+	test('migrates a new database once and enables foreign keys', () => {
+		const db = getDb();
+		expect(db.pragma('user_version', { simple: true })).toBe(1);
+		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+		expect(() => getDb()).not.toThrow();
+	});
+
+	test('persists settings while merging stored values with defaults', () => {
+		const company = { ...getCompany(), name: 'Dodávateľ', iban: 'SK3112000000198742637541' };
+		saveCompany(company);
+		saveInvoiceDefaults({ ...getInvoiceDefaults(), numberingScheme: 'FA-YYYY-###', dueDays: 30 });
+
+		expect(getCompany()).toEqual(company);
+		expect(getInvoiceDefaults()).toMatchObject({ numberingScheme: 'FA-YYYY-###', dueDays: 30 });
+	});
+
+	test('creates, searches, and archives customers', () => {
+		const customer = createCustomer(customerInput);
+		expect(getCustomer(customer.id)?.name).toBe('Acme s. r. o.');
+		expect(listCustomers({ search: '1234' })).toHaveLength(1);
+
+		setCustomerArchived(customer.id, true);
+		expect(listCustomers()).toHaveLength(0);
+		expect(listCustomers({ includeArchived: true })[0].archived).toBe(true);
+	});
+
+	test('issues immutable snapshots with the next number and records partial/full payment', () => {
+		const customer = createCustomer(customerInput);
+		saveCompany({ ...getCompany(), name: 'Moja firma', iban: 'SK3112000000198742637541' });
+		saveInvoiceDefaults({ ...getInvoiceDefaults(), numberingScheme: 'FA-YYYY-###' });
+		const draft = createInvoice({
+			customerId: customer.id,
+			currency: 'EUR',
+			issueDate: '2026-07-05',
+			dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05',
+			vatMode: 'vat',
+			items: [
+				{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 23, discountPct: 0 }
+			],
+			note: ''
+		});
+
+		const issued = issueInvoice(draft.id);
+		expect(issued).toMatchObject({ number: 'FA-2026-001', status: 'issued', variableSymbol: '2026001' });
+		expect(issued?.totals.totalCents).toBe(12_300);
+		expect(issued?.customerSnapshot?.name).toBe('Acme s. r. o.');
+		expect(issued?.supplierSnapshot?.name).toBe('Moja firma');
+
+		addPayment(draft.id, { amountCents: 2_300, date: '2026-07-10', note: 'záloha' });
+		expect(getInvoice(draft.id)).toMatchObject({ paidCents: 2_300, status: 'issued' });
+		addPayment(draft.id, { amountCents: 10_000, date: '2026-07-11', note: '' });
+		expect(getInvoice(draft.id)).toMatchObject({ paidCents: 12_300, status: 'paid' });
+		expect(listInvoices()).toHaveLength(1);
+	});
+});
