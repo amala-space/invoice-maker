@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { parseItems, text, vatMode } from '$lib/server/forms';
+import { parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
 import { listCustomers } from '$lib/server/repos/customers';
 import { createInvoice, issueInvoice } from '$lib/server/repos/invoices';
 import { getInvoiceDefaults } from '$lib/server/repos/settings';
@@ -21,11 +21,16 @@ export const load: PageServerLoad = () => {
 export const actions: Actions = {
 	default: async ({ request }) => {
 		const data = await request.formData();
-		const customerId = text(data, 'customerId');
 		const items = parseItems(data);
-		if (!customerId || !items.length) return fail(400, { message: 'Vyberte zákazníka a pridajte aspoň jednu položku.' });
+		let customer: ReturnType<typeof parseCustomerSelection>;
+		try {
+			customer = parseCustomerSelection(data);
+		} catch {
+			return fail(400, { message: 'Vyberte uloženého zákazníka alebo firmu z registra.' });
+		}
+		if (!items.length) return fail(400, { message: 'Pridajte aspoň jednu položku.' });
 		const invoice = createInvoice({
-			customerId,
+			...customer,
 			currency: text(data, 'currency') || 'EUR', issueDate: text(data, 'issueDate'),
 			dueDate: text(data, 'dueDate'), deliveryDate: text(data, 'deliveryDate'),
 			vatMode: vatMode(data), items, note: text(data, 'note')

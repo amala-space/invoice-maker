@@ -1,4 +1,4 @@
-import type { LineItem, VatMode } from '$lib/domain/types';
+import type { CustomerDetails, LineItem, VatMode } from '$lib/domain/types';
 
 export function text(data: FormData, key: string): string {
 	return String(data.get(key) ?? '').trim();
@@ -31,4 +31,35 @@ export function parseItems(data: FormData): LineItem[] {
 export function vatMode(data: FormData, key = 'vatMode'): VatMode {
 	const value = text(data, key);
 	return value === 'vat' || value === 'reverse_charge' ? value : 'non_vat';
+}
+
+export function parseCustomerSelection(data: FormData): {
+	customerId: string | null;
+	customerSnapshot: CustomerDetails | null;
+} {
+	const customerId = text(data, 'customerId');
+	if (customerId) return { customerId, customerSnapshot: null };
+	try {
+		const value = JSON.parse(text(data, 'customerSnapshot')) as Partial<CustomerDetails>;
+		const ico = value.ico ?? '';
+		if (!value.name?.trim() || !/^\d{8}$/.test(ico)) throw new Error('invalid');
+		return {
+			customerId: null,
+			customerSnapshot: {
+				name: value.name.trim(),
+				ico,
+				dic: value.dic ?? '',
+				icDph: value.icDph ?? '',
+				street: value.street ?? '',
+				city: value.city ?? '',
+				zip: value.zip ?? '',
+				country: value.country || 'SK',
+				email: value.email ?? '',
+				phone: value.phone ?? '',
+				tags: []
+			}
+		};
+	} catch {
+		throw new Error('A saved or valid registry customer is required');
+	}
 }
