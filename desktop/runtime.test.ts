@@ -1,4 +1,5 @@
 import net from 'node:net';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	dataDirectory,
@@ -20,13 +21,13 @@ const desktopServerInput: DesktopServerInput = {
 describe('dataDirectory', () => {
 	it('uses the repository data directory during development', () => {
 		expect(dataDirectory('/users/ada/AppData/Roaming/Invoice Maker', false, '/projects/invoice-maker')).toBe(
-			'/projects/invoice-maker/data'
+			path.join('/projects/invoice-maker', 'data')
 		);
 	});
 
 	it('uses the per-user application data directory when packaged', () => {
 		expect(dataDirectory('C:/Users/Ada/AppData/Roaming/Invoice Maker', true, '/projects/invoice-maker')).toBe(
-			'C:/Users/Ada/AppData/Roaming/Invoice Maker/data'
+			path.join('C:/Users/Ada/AppData/Roaming/Invoice Maker', 'data')
 		);
 	});
 });

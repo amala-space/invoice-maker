@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	createDesktopHost,
@@ -38,12 +39,12 @@ describe('desktop host', () => {
 
 		await host.start();
 
-		expect(mkdir).toHaveBeenCalledWith('/users/ada/AppData/Roaming/InvoiceOS/data', {
+		expect(mkdir).toHaveBeenCalledWith(path.join('/users/ada/AppData/Roaming/InvoiceOS', 'data'), {
 			recursive: true
 		});
-		expect(spawn).toHaveBeenCalledWith('/app/InvoiceOS.exe', ['/app/build/index.js'], {
+		expect(spawn).toHaveBeenCalledWith('/app/InvoiceOS.exe', [path.join('/app', 'build', 'index.js')], {
 			env: expect.objectContaining({
-				DATA_DIR: '/users/ada/AppData/Roaming/InvoiceOS/data',
+				DATA_DIR: path.join('/users/ada/AppData/Roaming/InvoiceOS', 'data'),
 				HOST: '127.0.0.1',
 				PORT: '4567',
 				ELECTRON_RUN_AS_NODE: '1'
