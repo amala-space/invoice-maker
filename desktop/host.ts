@@ -108,8 +108,13 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 				throw new Error(`Could not start the local InvoiceOS server: ${detail}`);
 			}
 
-			const window = dependencies.createWindow(desktopWindowOptions(dependencies.preloadPath));
-			await window.loadURL(origin);
+			try {
+				const window = dependencies.createWindow(desktopWindowOptions(dependencies.preloadPath));
+				await window.loadURL(origin);
+			} catch (error) {
+				stop();
+				throw error;
+			}
 		})();
 
 		try {

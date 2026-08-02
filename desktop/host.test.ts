@@ -65,6 +65,36 @@ describe('desktop host', () => {
 		expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 	});
 
+	it('cleans up and can retry when creating the window fails after readiness', async () => {
+		const firstChild: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const secondChild: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const spawn = vi.fn().mockReturnValueOnce(firstChild).mockReturnValueOnce(secondChild);
+		const createWindow = vi
+			.fn()
+			.mockImplementationOnce(() => {
+				throw new Error('window creation failed');
+			})
+			.mockReturnValueOnce({ loadURL: vi.fn() });
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn().mockResolvedValue(undefined),
+			mkdir: vi.fn(),
+			spawn,
+			createWindow
+		});
+
+		await expect(host.start()).rejects.toThrow('window creation failed');
+		expect(firstChild.kill).toHaveBeenCalledWith('SIGTERM');
+
+		await host.start();
+		expect(spawn).toHaveBeenCalledTimes(2);
+	});
+
 	it('terminates the local server on shutdown without killing it twice', async () => {
 		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
 		const host = createDesktopHost({
