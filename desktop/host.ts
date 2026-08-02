@@ -38,6 +38,9 @@ export interface DesktopHostDependencies {
 	spawn(command: string, args: string[], options: SpawnOptions): ChildProcessLike;
 	createWindow(options: ReturnType<typeof desktopWindowOptions>): DesktopWindowLike;
 	generateToken?(): PdfBridgeToken;
+	/** Starts Electron's private loopback PDF renderer before the server needs it. */
+	startPdfBridge?(input: { origin: string; token: PdfBridgeToken }): Promise<string>;
+	stopPdfBridge?(): void;
 }
 
 export interface DesktopHost {
@@ -101,6 +104,9 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 			const port = await dependencies.reservePort();
 			origin = `http://127.0.0.1:${port}`;
 			const pdfToken = (dependencies.generateToken ?? generatePdfBridgeToken)();
+			const pdfBridgeUrl = dependencies.startPdfBridge
+				? await dependencies.startPdfBridge({ origin, token: pdfToken })
+				: undefined;
 			const environment = {
 				...process.env,
 				...serverEnvironment({
@@ -109,6 +115,7 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 					port,
 					pdfToken
 				}),
+				...(pdfBridgeUrl ? { INVOICEOS_PDF_BRIDGE_URL: pdfBridgeUrl } : {}),
 				ELECTRON_RUN_AS_NODE: '1'
 			};
 			const serverEntry = path.join(dependencies.appPath, 'build', 'index.js');
@@ -165,6 +172,7 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 	function stop(): void {
 		if (child && !child.killed) child.kill('SIGTERM');
 		child = undefined;
+		dependencies.stopPdfBridge?.();
 	}
 
 	return { start, stop, getOrigin: () => origin };

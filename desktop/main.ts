@@ -4,11 +4,13 @@ import path from 'node:path';
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { hardenDesktopWindow } from './electron-window.js';
 import { createDesktopHost } from './host.js';
+import { createNativePdfBridge, type NativePdfBridge } from './pdf-bridge.js';
 import { generatePdfBridgeToken, reserveLoopbackPort, waitForServer } from './runtime.js';
 
 const preloadPath = path.join(__dirname, 'preload.cjs');
 const pdfBridgeToken = generatePdfBridgeToken();
 let isQuitting = false;
+let nativePdfBridge: NativePdfBridge | undefined;
 
 function logServerOutput(stream: 'stdout' | 'stderr', output: Buffer): void {
 	const text = output.toString().replaceAll(pdfBridgeToken, '[redacted]');
@@ -38,7 +40,20 @@ const host = createDesktopHost({
 		hardenDesktopWindow(window, origin, (url) => shell.openExternal(url));
 		return window;
 	},
-	generateToken: () => pdfBridgeToken
+	generateToken: () => pdfBridgeToken,
+	startPdfBridge: async ({ origin, token }) => {
+		nativePdfBridge?.stop();
+		nativePdfBridge = createNativePdfBridge({
+			origin,
+			token,
+			createWindow: (options) => new BrowserWindow(options)
+		});
+		return nativePdfBridge.start();
+	},
+	stopPdfBridge: () => {
+		nativePdfBridge?.stop();
+		nativePdfBridge = undefined;
+	}
 });
 
 async function launch(): Promise<void> {

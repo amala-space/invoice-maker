@@ -54,6 +54,32 @@ describe('desktop host', () => {
 		expect(createWindow).toHaveBeenCalledWith(desktopWindowOptions('/app/dist-electron/preload.js'));
 	});
 
+	it('starts the native PDF bridge before the server and passes only its loopback URL to it', async () => {
+		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const startPdfBridge = vi.fn().mockResolvedValue('http://127.0.0.1:9876');
+		const stopPdfBridge = vi.fn();
+		const spawn = vi.fn(() => child);
+		const host = createDesktopHost({
+			userDataPath: '/data', appPath: '/app', isPackaged: false, electronExecutable: '/electron',
+			preloadPath: '/preload.js', reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn().mockResolvedValue(undefined), mkdir: vi.fn(), spawn,
+			createWindow: vi.fn(() => ({ loadURL: vi.fn() })),
+			startPdfBridge,
+			stopPdfBridge
+		});
+
+		await host.start();
+		expect(startPdfBridge).toHaveBeenCalledWith({
+			origin: 'http://127.0.0.1:4567',
+			token: expect.any(String)
+		});
+		expect(spawn).toHaveBeenCalledWith('/electron', ['/app/build/index.js'], expect.objectContaining({
+			env: expect.objectContaining({ INVOICEOS_PDF_BRIDGE_URL: 'http://127.0.0.1:9876' })
+		}));
+		host.stop();
+		expect(stopPdfBridge).toHaveBeenCalledOnce();
+	});
+
 	it('cleans up the child server when readiness fails', async () => {
 		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
 		const error = new Error('server did not start');
