@@ -15,6 +15,15 @@ import {
 	updateInvoice
 } from './invoices';
 import {
+	convertQuoteToInvoice,
+	createQuote,
+	deleteQuote,
+	getQuote,
+	issueQuote,
+	setQuoteStatus,
+	updateQuote
+} from './quotes';
+import {
 	getCompany,
 	getInvoiceDefaults,
 	getQuoteDefaults,
@@ -169,5 +178,43 @@ describe('database and repositories', () => {
 			revenueMonthCents: 10_000,
 			revenueYearCents: 10_000
 		});
+	});
+
+	test('issues quotations separately and converts an issued quotation only once', () => {
+		const customer = createCustomer(customerInput);
+		const input = {
+			customerId: customer.id,
+			currency: 'EUR',
+			issueDate: '2026-08-02',
+			validUntil: '2026-08-16',
+			vatMode: 'non_vat' as const,
+			items: [
+				{ description: 'Analýza', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 0, discountPct: 0 }
+			],
+			note: 'Platí 14 dní.'
+		};
+		const draft = createQuote(input);
+		expect(updateQuote(draft.id, { ...input, note: 'Aktualizované.' })?.note).toBe('Aktualizované.');
+		expect(() => convertQuoteToInvoice(draft.id)).toThrow('issued');
+
+		const issued = issueQuote(draft.id);
+		expect(issued).toMatchObject({ status: 'issued', number: 'CP-2026/001' });
+		expect(issued?.totals.totalCents).toBe(10_000);
+		expect(getDashboardStats('2026-08-20').revenueMonthCents).toBe(0);
+
+		const invoice = convertQuoteToInvoice(draft.id);
+		expect(invoice).toMatchObject({ status: 'draft', number: null, customerId: customer.id, items: input.items });
+		expect(getQuote(draft.id)?.convertedInvoiceId).toBe(invoice.id);
+		expect(() => convertQuoteToInvoice(draft.id)).toThrow('already converted');
+		expect(issueInvoice(invoice.id)).toMatchObject({ number: '20260001', status: 'issued' });
+
+		const terminalQuote = issueQuote(createQuote(input).id)!;
+		expect(terminalQuote.number).toBe('CP-2026/002');
+		expect(setQuoteStatus(terminalQuote.id, 'accepted')).toMatchObject({ status: 'accepted' });
+		expect(() => setQuoteStatus(terminalQuote.id, 'rejected')).toThrow('issued');
+
+		const disposable = createQuote(input);
+		deleteQuote(disposable.id);
+		expect(getQuote(disposable.id)).toBeNull();
 	});
 });
