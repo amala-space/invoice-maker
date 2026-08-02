@@ -1,9 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { request as httpRequest } from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	createNativePdfBridge,
 	DESKTOP_PDF_OPTIONS,
 	quotePrintUrl
 } from './pdf-bridge';
+
+const startedBridges: Array<{ stop(): void }> = [];
+afterEach(() => {
+	for (const bridge of startedBridges.splice(0)) bridge.stop();
+});
+
+function quoteRequest(quoteId: string) {
+	return new Request('http://127.0.0.1/quote', {
+		method: 'POST',
+		headers: { authorization: 'Bearer private-token' },
+		body: JSON.stringify({ quoteId })
+	});
+}
 
 describe('quotePrintUrl', () => {
 	it('only constructs a quote print URL under the assigned loopback origin', () => {
@@ -18,7 +32,10 @@ describe('quotePrintUrl', () => {
 describe('native PDF bridge', () => {
 	it('renders an internally verified quote in a hidden hardened Electron window', async () => {
 		const printToPDF = vi.fn().mockResolvedValue(Buffer.from('%PDF-native'));
-		const once = vi.fn((_event: string, listener: () => void) => listener());
+		let finishLoad: (() => void) | undefined;
+		const once = vi.fn((_event: string, listener: () => void) => {
+			finishLoad = listener;
+		});
 		const on = vi.fn();
 		const loadURL = vi.fn().mockResolvedValue(undefined);
 		const createWindow = vi.fn(() => ({
@@ -45,11 +62,15 @@ describe('native PDF bridge', () => {
 			createWindow
 		});
 
-		const response = await bridge.handle(new Request('http://127.0.0.1:8765/quote', {
+		const rendering = bridge.handle(new Request('http://127.0.0.1:8765/quote', {
 			method: 'POST',
 			headers: { authorization: 'Bearer private-token', 'content-type': 'application/json' },
 			body: JSON.stringify({ quoteId: 'quote-123' })
 		}), '127.0.0.1');
+		await vi.waitFor(() => expect(loadURL).toHaveBeenCalledOnce());
+		expect(printToPDF).not.toHaveBeenCalled();
+		finishLoad?.();
+		const response = await rendering;
 
 		expect(response.status).toBe(200);
 		expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.from('%PDF-native'));
@@ -115,5 +136,158 @@ describe('native PDF bridge', () => {
 		expect(createWindow).toHaveBeenCalledOnce();
 		expect(printToPDF).toHaveBeenCalledTimes(2);
 		expect(destroy).toHaveBeenCalledOnce();
+	});
+
+	it('serializes concurrent quote renders so each response belongs to its own print navigation', async () => {
+		let loadedUrl = '';
+		const loadListeners: Array<() => void> = [];
+		const loadURL = vi.fn(async (url: string) => {
+			loadedUrl = url;
+			queueMicrotask(() => loadListeners.shift()?.());
+		});
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token',
+			fetch: vi.fn((_, init) => {
+				const quoteId = JSON.parse(String(init?.body)).quoteId;
+				return Promise.resolve(new Response(JSON.stringify({ printPath: `/quotes/${quoteId}/print` })));
+			}),
+			createWindow: vi.fn(() => ({
+				loadURL, isDestroyed: () => false, destroy: vi.fn(),
+				webContents: {
+					on: vi.fn(), once: vi.fn((_event: string, listener: () => void) => loadListeners.push(listener)),
+					setWindowOpenHandler: vi.fn(), printToPDF: vi.fn(() => Promise.resolve(Buffer.from(`%PDF-${loadedUrl}`)))
+				}
+			}))
+		});
+
+		const [first, second] = await Promise.all([
+			bridge.handle(quoteRequest('quote-one'), '127.0.0.1'),
+			bridge.handle(quoteRequest('quote-two'), '127.0.0.1')
+		]);
+
+		expect(loadURL.mock.calls.map(([url]) => url)).toEqual([
+			'http://127.0.0.1:4567/quotes/quote-one/print',
+			'http://127.0.0.1:4567/quotes/quote-two/print'
+		]);
+		expect(Buffer.from(await first.arrayBuffer()).toString()).toContain('quote-one');
+		expect(Buffer.from(await second.arrayBuffer()).toString()).toContain('quote-two');
+	});
+
+	it('responds to unauthorized and oversized listener requests before parsing unbounded bodies', async () => {
+		const fetch = vi.fn();
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token', fetch, createWindow: vi.fn()
+		});
+		startedBridges.push(bridge);
+		const origin = await bridge.start();
+
+		const unauthorized = await new Promise<number>((resolve, reject) => {
+			const request = httpRequest(`${origin}/quote`, {
+				method: 'POST', headers: { 'content-length': '1048576' }
+			});
+			request.once('response', (response) => resolve(response.statusCode ?? 0));
+			request.once('error', reject);
+			request.write('x');
+		});
+		expect(unauthorized).toBe(403);
+
+		const oversized = await new Promise<number>((resolve, reject) => {
+			const request = httpRequest(`${origin}/quote`, {
+				method: 'POST', headers: {
+					authorization: 'Bearer private-token', 'content-length': '2048', 'content-type': 'application/json'
+				}
+			});
+			request.once('response', (response) => resolve(response.statusCode ?? 0));
+			request.once('error', reject);
+			request.end(Buffer.alloc(2048));
+		});
+		expect(oversized).toBe(413);
+
+		const chunkedOversized = await new Promise<number>((resolve, reject) => {
+			const request = httpRequest(`${origin}/quote`, {
+				method: 'POST', headers: { authorization: 'Bearer private-token', 'content-type': 'application/json' }
+			});
+			request.once('response', (response) => resolve(response.statusCode ?? 0));
+			request.once('error', reject);
+			request.write(Buffer.alloc(768));
+			request.end(Buffer.alloc(768));
+		});
+		expect(chunkedOversized).toBe(413);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('returns a 5xx and resets the hidden window after load or print failures', async () => {
+		const destroy = vi.fn();
+		const createWindow = vi
+			.fn()
+			.mockReturnValueOnce({
+				loadURL: vi.fn().mockRejectedValue(new Error('load failed private-token')), isDestroyed: () => false, destroy,
+				webContents: { on: vi.fn(), once: vi.fn(), setWindowOpenHandler: vi.fn(), printToPDF: vi.fn() }
+			})
+			.mockReturnValueOnce({
+				loadURL: vi.fn().mockResolvedValue(undefined), isDestroyed: () => false, destroy,
+				webContents: {
+					on: vi.fn(), once: vi.fn((_event: string, listener: () => void) => queueMicrotask(listener)),
+					setWindowOpenHandler: vi.fn(), printToPDF: vi.fn().mockRejectedValue(new Error('print failed private-token'))
+				}
+			})
+			.mockReturnValueOnce({
+				loadURL: vi.fn().mockResolvedValue(undefined), isDestroyed: () => false, destroy,
+				webContents: {
+					on: vi.fn(), once: vi.fn((_event: string, listener: () => void) => queueMicrotask(listener)),
+					setWindowOpenHandler: vi.fn(), printToPDF: vi.fn().mockResolvedValue(Buffer.from('%PDF-retry'))
+				}
+			});
+		const reportError = vi.fn();
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token', createWindow, reportError,
+			fetch: vi.fn(() => Promise.resolve(new Response(JSON.stringify({ printPath: '/quotes/quote-123/print' }))))
+		});
+
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBeGreaterThanOrEqual(500);
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBeGreaterThanOrEqual(500);
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBe(200);
+		expect(createWindow).toHaveBeenCalledTimes(3);
+		expect(destroy).toHaveBeenCalledTimes(2);
+		expect(reportError.mock.calls.flat().join(' ')).not.toContain('private-token');
+	});
+
+	it('times out a stalled print-page load and destroys the stalled hidden window', async () => {
+		const destroy = vi.fn();
+		const createWindow = vi.fn(() => ({
+			loadURL: vi.fn(() => new Promise<void>(() => undefined)), isDestroyed: () => false, destroy,
+			webContents: { on: vi.fn(), once: vi.fn(), setWindowOpenHandler: vi.fn(), printToPDF: vi.fn() }
+		}));
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token', createWindow, timeoutMs: 1,
+			fetch: vi.fn(() => Promise.resolve(new Response(JSON.stringify({ printPath: '/quotes/quote-123/print' }))))
+		});
+
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBe(504);
+		expect(createWindow).toHaveBeenCalledOnce();
+		expect(destroy).toHaveBeenCalledOnce();
+	});
+
+	it('aborts a stalled internal validation request at its timeout', async () => {
+		let signal: AbortSignal | undefined;
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token', timeoutMs: 1, createWindow: vi.fn(),
+			fetch: vi.fn((_, init) => {
+				signal = init?.signal as AbortSignal;
+				return new Promise<Response>(() => undefined);
+			})
+		});
+
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBe(504);
+		expect(signal?.aborted).toBe(true);
+	});
+
+	it('times out a validation body that never completes', async () => {
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567', token: 'private-token', timeoutMs: 1, createWindow: vi.fn(),
+			fetch: vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => new Promise(() => undefined) } as Response))
+		});
+
+		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBe(504);
 	});
 });

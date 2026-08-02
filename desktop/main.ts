@@ -46,7 +46,8 @@ const host = createDesktopHost({
 		nativePdfBridge = createNativePdfBridge({
 			origin,
 			token,
-			createWindow: (options) => new BrowserWindow(options)
+			createWindow: (options) => new BrowserWindow(options),
+			reportError: (message) => console.error(`[InvoiceOS PDF bridge] ${message}`)
 		});
 		return nativePdfBridge.start();
 	},
