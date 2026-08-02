@@ -74,7 +74,7 @@ describe('desktop host', () => {
 			origin: 'http://127.0.0.1:4567',
 			token: expect.any(String)
 		});
-		expect(spawn).toHaveBeenCalledWith('/electron', ['/app/build/index.js'], expect.objectContaining({
+		expect(spawn).toHaveBeenCalledWith('/electron', [path.join('/app', 'build', 'index.js')], expect.objectContaining({
 			env: expect.objectContaining({ INVOICEOS_PDF_BRIDGE_URL: 'http://127.0.0.1:9876' })
 		}));
 		host.stop();
