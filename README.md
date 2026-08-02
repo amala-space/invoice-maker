@@ -8,8 +8,10 @@ Local-only invoicing app for Slovak freelancers and small businesses. All data l
 - Numbering schemes (`YYYY####`, `FA-YYYY/###`, …), per-year sequences, variable symbol
 - Customer management with IČO lookup from the Slovak business registry (RPO)
 - PAY by square QR code on every invoice
+- Slovak print/PDF labels by default, optional bilingual SK / EN per invoice
 - Server-side PDF generation (Puppeteer/Chromium) + print view fallback
 - Payments (partial + full), overdue tracking, dashboard stats
+- Issued invoices stay immutable; corrections happen via storno or an opravná faktúra (credit note)
 
 ## Data storage
 
