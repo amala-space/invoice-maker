@@ -43,6 +43,25 @@ describe('desktop updater', () => {
 		expect(confirmDownload).toHaveBeenCalledOnce();
 	});
 
+	it('does not download an available update when download confirmation is declined', async () => {
+		const listeners = new Map<string, () => void>();
+		const updater = {
+			autoDownload: false,
+			autoInstallOnAppQuit: false,
+			on: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+			checkForUpdates: vi.fn().mockResolvedValue(undefined),
+			downloadUpdate: vi.fn(),
+			quitAndInstall: vi.fn()
+		};
+		const confirmDownload = vi.fn().mockResolvedValue(false);
+
+		await createDesktopUpdater({ isPackaged: true, updater, confirmDownload }).start();
+		listeners.get('update-available')?.();
+		await vi.waitFor(() => expect(confirmDownload).toHaveBeenCalledOnce());
+
+		expect(updater.downloadUpdate).not.toHaveBeenCalled();
+	});
+
 	it('defers a downloaded update when restart is declined', async () => {
 		const listeners = new Map<string, () => void>();
 		const updater = {
