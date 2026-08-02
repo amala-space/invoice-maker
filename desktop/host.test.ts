@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	createDesktopHost,
+	desktopWindowOptions,
+	isAllowedLoopbackNavigation,
+	type ChildProcessLike
+} from './host';
+
+describe('desktop host', () => {
+	it('uses the app data directory, starts the built server on loopback, then opens a hardened window', async () => {
+		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const spawn = vi.fn(() => child);
+		const createWindow = vi.fn(() => ({ loadURL: vi.fn() }));
+		const mkdir = vi.fn();
+		const waitForServer = vi.fn().mockResolvedValue(undefined);
+
+		const host = createDesktopHost({
+			userDataPath: '/users/ada/AppData/Roaming/InvoiceOS',
+			appPath: '/app',
+			isPackaged: true,
+			electronExecutable: '/app/InvoiceOS.exe',
+			preloadPath: '/app/dist-electron/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer,
+			mkdir,
+			spawn,
+			createWindow
+		});
+
+		await host.start();
+
+		expect(mkdir).toHaveBeenCalledWith('/users/ada/AppData/Roaming/InvoiceOS/data', {
+			recursive: true
+		});
+		expect(spawn).toHaveBeenCalledWith('/app/InvoiceOS.exe', ['/app/build/index.js'], {
+			env: expect.objectContaining({
+				DATA_DIR: '/users/ada/AppData/Roaming/InvoiceOS/data',
+				HOST: '127.0.0.1',
+				PORT: '4567',
+				ELECTRON_RUN_AS_NODE: '1'
+			}),
+			stdio: 'pipe'
+		});
+		expect(waitForServer).toHaveBeenCalledWith('http://127.0.0.1:4567/');
+		expect(createWindow).toHaveBeenCalledWith(desktopWindowOptions('/app/dist-electron/preload.js'));
+	});
+
+	it('cleans up the child server when readiness fails', async () => {
+		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const error = new Error('server did not start');
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn().mockRejectedValue(error),
+			mkdir: vi.fn(),
+			spawn: vi.fn(() => child),
+			createWindow: vi.fn()
+		});
+
+		await expect(host.start()).rejects.toThrow('Could not start the local InvoiceOS server: server did not start');
+		expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+	});
+
+	it('terminates the local server on shutdown without killing it twice', async () => {
+		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn().mockResolvedValue(undefined),
+			mkdir: vi.fn(),
+			spawn: vi.fn(() => child),
+			createWindow: vi.fn(() => ({ loadURL: vi.fn() }))
+		});
+
+		await host.start();
+		host.stop();
+		host.stop();
+
+		expect(child.kill).toHaveBeenCalledTimes(1);
+	});
+
+	it('shares concurrent startup work instead of creating duplicate servers or windows', async () => {
+		const child: ChildProcessLike = { killed: false, kill: vi.fn() };
+		const spawn = vi.fn(() => child);
+		const createWindow = vi.fn(() => ({ loadURL: vi.fn() }));
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn().mockResolvedValue(undefined),
+			mkdir: vi.fn(),
+			spawn,
+			createWindow
+		});
+
+		await Promise.all([host.start(), host.start()]);
+
+		expect(host.getOrigin()).toBe('http://127.0.0.1:4567');
+		expect(spawn).toHaveBeenCalledOnce();
+		expect(createWindow).toHaveBeenCalledOnce();
+	});
+
+	it('permits only the assigned loopback origin and disables renderer privileges', () => {
+		expect(isAllowedLoopbackNavigation('http://127.0.0.1:4567/invoices', 'http://127.0.0.1:4567')).toBe(
+			true
+		);
+		expect(isAllowedLoopbackNavigation('https://example.com', 'http://127.0.0.1:4567')).toBe(false);
+		expect(desktopWindowOptions('/preload.js')).toMatchObject({
+			webPreferences: {
+				preload: '/preload.js',
+				contextIsolation: true,
+				nodeIntegration: false,
+				sandbox: true
+			}
+		});
+	});
+});
