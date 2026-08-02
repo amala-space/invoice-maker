@@ -1,0 +1,26 @@
+appId: space.amala.invoiceos
+productName: InvoiceOS
+artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+directories:
+  output: release
+files:
+  - build/**/*
+  - dist-electron/**/*
+  - package.json
+asar: true
+asarUnpack:
+  - node_modules/better-sqlite3/**
+npmRebuild: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+publish:
+  provider: github
+  owner: amala-space
+  repo: invoice-maker
+  releaseType: release
+nsis:
+  oneClick: true
+  perMachine: false

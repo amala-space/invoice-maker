@@ -1,5 +1,7 @@
 {
 	"name": "invoiceos",
+	"description": "InvoiceOS desktop invoicing application",
+	"author": "amala-space",
 	"private": true,
 	"version": "0.0.1",
 	"type": "module",
@@ -14,7 +16,8 @@
 		"test": "vitest run",
 		"desktop:compile": "tsc -p tsconfig.electron.json && esbuild desktop/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/main.cjs && esbuild desktop/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist-electron/preload.cjs",
 		"desktop:dev": "pnpm build && pnpm desktop:compile && electron .",
-		"desktop:build": "pnpm build && pnpm desktop:compile"
+		"desktop:build": "pnpm build && pnpm desktop:compile",
+		"desktop:package": "pnpm desktop:build && electron-builder --config electron-builder.yml --win nsis"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-auto": "^7.0.1",
@@ -26,6 +29,7 @@
 		"@types/node": "20.19.25",
 		"@types/qrcode": "^1.5.6",
 		"electron": "38.0.0",
+		"electron-builder": "26.0.12",
 		"esbuild": "0.28.1",
 		"svelte": "^5.56.1",
 		"svelte-check": "^4.6.0",
@@ -45,6 +49,7 @@
 	"dependencies": {
 		"better-sqlite3": "^11.10.0",
 		"bysquare": "^4.0.0",
+		"electron-updater": "6.6.2",
 		"nanoid": "^5.1.16",
 		"puppeteer": "24.31.0",
 		"qrcode": "^1.5.4"

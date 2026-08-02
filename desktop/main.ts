@@ -2,14 +2,16 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, shell } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { hardenDesktopWindow } from './electron-window.js';
 import { createDesktopHost } from './host.js';
+import { createDesktopMain } from './main-runtime.js';
 import { createNativePdfBridge, type NativePdfBridge } from './pdf-bridge.js';
 import { generatePdfBridgeToken, reserveLoopbackPort, waitForServer } from './runtime.js';
+import { createDesktopUpdater } from './updater.js';
 
 const preloadPath = path.join(__dirname, 'preload.cjs');
 const pdfBridgeToken = generatePdfBridgeToken();
-let isQuitting = false;
 let nativePdfBridge: NativePdfBridge | undefined;
 
 function logServerOutput(stream: 'stdout' | 'stderr', output: Buffer): void {
@@ -57,25 +59,15 @@ const host = createDesktopHost({
 	}
 });
 
-async function launch(): Promise<void> {
-	try {
-		await host.start();
-	} catch (error) {
-		const detail = error instanceof Error ? error.message : String(error);
-		dialog.showErrorBox('InvoiceOS could not start', detail);
-		isQuitting = true;
-		app.quit();
-	}
-}
-
-app.setAppUserModelId('space.amala.invoiceos');
-app.whenReady().then(launch);
-
-app.on('before-quit', () => {
-	isQuitting = true;
-	host.stop();
+const desktopMain = createDesktopMain({
+	app,
+	host,
+	updater: createDesktopUpdater({
+		isPackaged: app.isPackaged,
+		updater: autoUpdater,
+		reportError: (message) => console.error(`[InvoiceOS updater] ${message}`)
+	}),
+	showStartupError: (title, detail) => dialog.showErrorBox(title, detail)
 });
 
-app.on('window-all-closed', () => {
-	if (!isQuitting) app.quit();
-});
+void desktopMain.start();
