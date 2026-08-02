@@ -17,7 +17,9 @@ permissions:
 jobs:
   release:
     name: Build and publish Windows installer
-    runs-on: windows-latest
+    # Electron's native-module toolchain currently supports Visual Studio 2022,
+    # while windows-latest has moved to the unsupported VS 2026 image.
+    runs-on: windows-2022
     steps:
       - name: Resolve stable release tag
         id: release
