@@ -1,5 +1,5 @@
 import { calcTotals } from '$lib/domain/invoice-calc';
-import { nextInvoiceNumber, variableSymbolFrom } from '$lib/domain/numbering';
+import { nextInvoiceNumber, parseSequenceStart, variableSymbolFrom } from '$lib/domain/numbering';
 import type { CustomerDetails, Invoice, InvoiceTotals, LineItem, VatMode } from '$lib/domain/types';
 import { nanoid } from 'nanoid';
 import { getDb, nowISO } from '../db';
@@ -20,9 +20,14 @@ interface InvoiceRow {
 	vat_mode: VatMode;
 	items: string;
 	note: string;
+	bilingual: number;
+	show_payment_qr: number;
 	variable_symbol: string;
 	totals: string;
 	paid_cents: number;
+	corrects_invoice_id: string | null;
+	cancelled_at: string;
+	cancel_reason: string;
 	created_at: string;
 	updated_at: string;
 }
@@ -37,6 +42,12 @@ export interface InvoiceInput {
 	vatMode: VatMode;
 	items: LineItem[];
 	note: string;
+	/** Slovak-only print by default; true renders Slovak / English labels */
+	bilingual?: boolean;
+	/** PAY by square QR is printed unless explicitly turned off */
+	showPaymentQr?: boolean;
+	/** Set to make this invoice an opravná faktúra correcting another one. */
+	correctsInvoiceId?: string | null;
 }
 
 function parseJson<T>(value: string | null, fallback: T): T {
@@ -58,6 +69,8 @@ function toInvoice(row: InvoiceRow): Invoice {
 		vatMode: row.vat_mode,
 		items: parseJson(row.items, []),
 		note: row.note,
+		bilingual: row.bilingual === 1,
+		showPaymentQr: row.show_payment_qr === 1,
 		variableSymbol: row.variable_symbol,
 		totals: parseJson<InvoiceTotals>(row.totals, {
 			subtotalCents: 0,
@@ -66,6 +79,9 @@ function toInvoice(row: InvoiceRow): Invoice {
 			recap: []
 		}),
 		paidCents: row.paid_cents,
+		correctsInvoiceId: row.corrects_invoice_id,
+		cancelledAt: row.cancelled_at,
+		cancelReason: row.cancel_reason,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at
 	};
@@ -81,8 +97,8 @@ export function createInvoice(input: InvoiceInput): Invoice {
 	getDb()
 		.prepare(
 			`INSERT INTO invoices
-			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, bilingual, show_payment_qr, corrects_invoice_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
@@ -95,6 +111,9 @@ export function createInvoice(input: InvoiceInput): Invoice {
 			input.vatMode,
 			JSON.stringify(input.items),
 			input.note,
+			input.bilingual ? 1 : 0,
+			input.showPaymentQr === false ? 0 : 1,
+			input.correctsInvoiceId ?? null,
 			now,
 			now
 		);
@@ -126,13 +145,21 @@ export function getDashboardStats(today: string): DashboardStats {
 	const database = getDb();
 	const amounts = database
 		.prepare(
+			// Cancelled invoices count for nothing. Credit notes keep their negative sign in the
+			// owed/revenue sums, but stay out of the overdue figures — a credit is not a receivable.
 			`SELECT
-			 COALESCE(SUM(CASE WHEN status <> 'draft' THEN MAX(json_extract(totals, '$.totalCents') - paid_cents, 0) ELSE 0 END), 0) unpaid_cents,
-			 COALESCE(SUM(CASE WHEN status = 'issued' AND due_date < ? THEN MAX(json_extract(totals, '$.totalCents') - paid_cents, 0) ELSE 0 END), 0) overdue_cents,
-			 COALESCE(SUM(CASE WHEN status = 'issued' AND due_date < ? AND json_extract(totals, '$.totalCents') > paid_cents THEN 1 ELSE 0 END), 0) overdue_count,
-			 COALESCE(SUM(CASE WHEN status <> 'draft' AND substr(issue_date, 1, 7) = substr(?, 1, 7) THEN json_extract(totals, '$.totalCents') ELSE 0 END), 0) revenue_month_cents,
-			 COALESCE(SUM(CASE WHEN status <> 'draft' AND substr(issue_date, 1, 4) = substr(?, 1, 4) THEN json_extract(totals, '$.totalCents') ELSE 0 END), 0) revenue_year_cents
-			 FROM invoices`
+			 COALESCE(SUM(CASE WHEN counts THEN
+				 CASE WHEN is_credit THEN owed ELSE MAX(owed, 0) END ELSE 0 END), 0) unpaid_cents,
+			 COALESCE(SUM(CASE WHEN counts AND status = 'issued' AND due_date < ? AND NOT is_credit THEN MAX(owed, 0) ELSE 0 END), 0) overdue_cents,
+			 COALESCE(SUM(CASE WHEN counts AND status = 'issued' AND due_date < ? AND NOT is_credit AND owed > 0 THEN 1 ELSE 0 END), 0) overdue_count,
+			 COALESCE(SUM(CASE WHEN counts AND substr(issue_date, 1, 7) = substr(?, 1, 7) THEN total ELSE 0 END), 0) revenue_month_cents,
+			 COALESCE(SUM(CASE WHEN counts AND substr(issue_date, 1, 4) = substr(?, 1, 4) THEN total ELSE 0 END), 0) revenue_year_cents
+			 FROM (SELECT status, due_date, issue_date,
+				 status NOT IN ('draft', 'cancelled') counts,
+				 corrects_invoice_id IS NOT NULL is_credit,
+				 json_extract(totals, '$.totalCents') total,
+				 json_extract(totals, '$.totalCents') - paid_cents owed
+				 FROM invoices)`
 		)
 		.get(today, today, today, today) as {
 		unpaid_cents: number;
@@ -148,7 +175,7 @@ export function getDashboardStats(today: string): DashboardStats {
 		.prepare(
 			`SELECT COALESCE(json_extract(customer_snapshot, '$.name'), 'Neznámy zákazník') name,
 			 SUM(json_extract(totals, '$.totalCents')) total_cents, COUNT(*) invoice_count
-			 FROM invoices WHERE status <> 'draft'
+			 FROM invoices WHERE status NOT IN ('draft', 'cancelled')
 			 GROUP BY name ORDER BY total_cents DESC LIMIT 5`
 		)
 		.all()
@@ -176,7 +203,7 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	getDb()
 		.prepare(
 			`UPDATE invoices SET customer_id = ?, customer_snapshot = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
-			 vat_mode = ?, items = ?, note = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
+			 vat_mode = ?, items = ?, note = ?, bilingual = ?, show_payment_qr = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
 		)
 		.run(
 			input.customerId,
@@ -188,6 +215,8 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 			input.vatMode,
 			JSON.stringify(input.items),
 			input.note,
+			input.bilingual ? 1 : 0,
+			input.showPaymentQr === false ? 0 : 1,
 			nowISO(),
 			id
 		);
@@ -201,7 +230,81 @@ export function deleteInvoice(id: string): void {
 	getDb().prepare('DELETE FROM invoices WHERE id = ?').run(id);
 }
 
-export function issueInvoice(id: string): Invoice | null {
+/**
+ * Storno: voids an issued invoice while keeping its number reserved forever.
+ * The document stays readable and printable — it is an accounting record, not a mistake to erase.
+ */
+export function cancelInvoice(id: string, reason: string): Invoice | null {
+	const invoice = getInvoice(id);
+	if (!invoice) return null;
+	if (invoice.status === 'draft') throw new Error('A draft is deleted, not cancelled');
+	if (invoice.status === 'cancelled') return invoice;
+	getDb()
+		.prepare(
+			`UPDATE invoices SET status = 'cancelled', cancelled_at = ?, cancel_reason = ?, updated_at = ?
+			 WHERE id = ? AND status <> 'draft'`
+		)
+		.run(nowISO(), reason.trim(), nowISO(), id);
+	return getInvoice(id);
+}
+
+/**
+ * Opravná faktúra (credit note): a fresh draft that mirrors `originalId` with negated prices,
+ * so issuing it books the correction under its own number. Edit the draft for a partial credit.
+ */
+export function createCorrectiveInvoice(originalId: string, today: string): Invoice {
+	const original = getInvoice(originalId);
+	if (!original) throw new Error('Original invoice not found');
+	if (original.status === 'draft') throw new Error('Only an issued invoice can be corrected');
+	if (original.correctsInvoiceId) throw new Error('A corrective invoice cannot be corrected again');
+	const dueDays = getInvoiceDefaults().dueDays;
+	const due = new Date(`${today}T12:00:00Z`);
+	due.setUTCDate(due.getUTCDate() + dueDays);
+	return createInvoice({
+		customerId: original.customerId,
+		customerSnapshot: original.customerId ? null : original.customerSnapshot,
+		currency: original.currency,
+		issueDate: today,
+		deliveryDate: original.deliveryDate,
+		dueDate: due.toISOString().slice(0, 10),
+		vatMode: original.vatMode,
+		items: original.items.map((item) => ({ ...item, unitPriceCents: -item.unitPriceCents })),
+		note: `Opravná faktúra k faktúre ${original.number}.`,
+		bilingual: original.bilingual,
+		showPaymentQr: false,
+		correctsInvoiceId: original.id
+	});
+}
+
+/** Corrective invoices pointing at `invoiceId`, newest first. */
+export function listCorrections(invoiceId: string): Invoice[] {
+	return (
+		getDb()
+			.prepare('SELECT * FROM invoices WHERE corrects_invoice_id = ? ORDER BY created_at DESC')
+			.all(invoiceId) as InvoiceRow[]
+	).map(toInvoice);
+}
+
+/** True when the number is already taken — the caller can warn before the UNIQUE constraint bites. */
+export function invoiceNumberExists(number: string): boolean {
+	return Boolean(
+		getDb().prepare('SELECT 1 FROM invoices WHERE number = ?').get(number.trim())
+	);
+}
+
+/** Number the scheme would hand out for `year` right now — shown as a hint before issuing. */
+export function previewInvoiceNumber(year: number): string {
+	const defaults = getInvoiceDefaults();
+	const existing = getDb()
+		.prepare('SELECT number FROM invoices WHERE number IS NOT NULL')
+		.all()
+		.map((row) => (row as { number: string }).number);
+	const startSeq = parseSequenceStart(defaults.numberingScheme, year, defaults.numberingStart) ?? 1;
+	return nextInvoiceNumber(defaults.numberingScheme, year, existing, startSeq);
+}
+
+/** `customNumber` overrides the scheme for this one invoice; it must still be unique. */
+export function issueInvoice(id: string, customNumber?: string): Invoice | null {
 	const database = getDb();
 	return database.transaction(() => {
 		const invoice = getInvoice(id);
@@ -211,12 +314,16 @@ export function issueInvoice(id: string): Invoice | null {
 		if (!customer) throw new Error('Customer not found');
 		const year = Number(invoice.issueDate.slice(0, 4));
 		if (!Number.isInteger(year)) throw new Error('Issue date is required');
-		const scheme = getInvoiceDefaults().numberingScheme;
+		const defaults = getInvoiceDefaults();
+		const scheme = defaults.numberingScheme;
 		const existing = database
 			.prepare('SELECT number FROM invoices WHERE number IS NOT NULL')
 			.all()
 			.map((row) => (row as { number: string }).number);
-		const number = nextInvoiceNumber(scheme, year, existing);
+		const startSeq = parseSequenceStart(scheme, year, defaults.numberingStart) ?? 1;
+		const wanted = customNumber?.trim();
+		if (wanted && existing.includes(wanted)) throw new Error('Invoice number is already used');
+		const number = wanted || nextInvoiceNumber(scheme, year, existing, startSeq);
 		const totals = calcTotals(invoice.items, invoice.vatMode);
 		database
 			.prepare(
@@ -247,6 +354,8 @@ export function addPayment(
 	database.transaction(() => {
 		const invoice = getInvoice(invoiceId);
 		if (!invoice || invoice.status === 'draft') throw new Error('Issued invoice not found');
+		if (invoice.status === 'cancelled') throw new Error('A cancelled invoice cannot be paid');
+		if (invoice.correctsInvoiceId) throw new Error('A corrective invoice does not take payments');
 		database
 			.prepare('INSERT INTO payments (id, invoice_id, amount_cents, date, note) VALUES (?, ?, ?, ?, ?)')
 			.run(nanoid(), invoiceId, input.amountCents, input.date, input.note);

@@ -65,7 +65,8 @@ export interface Customer extends CustomerDetails {
 	updatedAt: string;
 }
 
-export type InvoiceStatus = 'draft' | 'issued' | 'paid';
+/** `cancelled` (storno) keeps the number reserved but voids the document. */
+export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled';
 
 export interface Payment {
 	id: string;
@@ -89,9 +90,18 @@ export interface Invoice {
 	vatMode: VatMode;
 	items: LineItem[];
 	note: string;
+	/** print/PDF shows Slovak labels only unless true, then Slovak / English */
+	bilingual: boolean;
+	/** render the PAY by square QR on this invoice's print/PDF */
+	showPaymentQr: boolean;
 	variableSymbol: string;
 	totals: InvoiceTotals;
 	paidCents: number;
+	/** Set on an opravná faktúra (credit note): id of the invoice it corrects. */
+	correctsInvoiceId: string | null;
+	/** Timestamp of the storno, empty while the invoice is valid. */
+	cancelledAt: string;
+	cancelReason: string;
 	createdAt: string;
 	updatedAt: string;
 }

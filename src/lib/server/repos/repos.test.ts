@@ -1,15 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { closeDb, getDb } from '../db';
 import { createCustomer, getCustomer, listCustomers, setCustomerArchived } from './customers';
 import {
 	addPayment,
+	cancelInvoice,
+	createCorrectiveInvoice,
 	createInvoice,
 	deleteInvoice,
+	listCorrections,
 	getInvoice,
 	getDashboardStats,
+	invoiceNumberExists,
 	issueInvoice,
 	listInvoices,
 	updateInvoice
@@ -61,10 +66,31 @@ afterEach(() => {
 describe('database and repositories', () => {
 	test('migrates a new database once and enables foreign keys', () => {
 		const db = getDb();
-		expect(db.pragma('user_version', { simple: true })).toBe(3);
+		expect(db.pragma('user_version', { simple: true })).toBe(6);
 		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
 		expect(getQuoteDefaults()).toMatchObject({ numberingScheme: 'CP-YYYY/###', validityDays: 14 });
 		expect(() => getDb()).not.toThrow();
+	});
+
+	test('adds quotations to an existing version-five database', () => {
+		const legacy = new Database(path.join(dir, 'invoiceos.db'));
+		legacy.exec(`
+			CREATE TABLE customers (id TEXT PRIMARY KEY);
+			CREATE TABLE invoices (
+				id TEXT PRIMARY KEY,
+				bilingual INTEGER NOT NULL DEFAULT 0,
+				show_payment_qr INTEGER NOT NULL DEFAULT 1,
+				corrects_invoice_id TEXT,
+				cancelled_at TEXT NOT NULL DEFAULT '',
+				cancel_reason TEXT NOT NULL DEFAULT ''
+			);
+			PRAGMA user_version = 5;
+		`);
+		legacy.close();
+
+		const migrated = getDb();
+		expect(migrated.pragma('user_version', { simple: true })).toBe(6);
+		expect(migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'quotes'").get()).toBeTruthy();
 	});
 
 	test('persists settings while merging stored values with defaults', () => {
@@ -158,6 +184,132 @@ describe('database and repositories', () => {
 			status: 'issued',
 			customerId: null,
 			customerSnapshot: snapshot
+		});
+	});
+
+	test('issues with a custom number and refuses a duplicate', () => {
+		const customer = createCustomer(customerInput);
+		const input = {
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat' as const,
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 5_000, vatRate: 0, discountPct: 0 }],
+			note: ''
+		};
+		const first = createInvoice(input);
+		expect(issueInvoice(first.id, 'FA-X-42')).toMatchObject({ number: 'FA-X-42', variableSymbol: '42' });
+		expect(invoiceNumberExists('FA-X-42')).toBe(true);
+		expect(invoiceNumberExists('FA-X-43')).toBe(false);
+
+		const second = createInvoice(input);
+		expect(() => issueInvoice(second.id, 'FA-X-42')).toThrow('already used');
+		expect(getInvoice(second.id)?.status).toBe('draft');
+		// A blank custom number falls back to the scheme.
+		expect(issueInvoice(second.id, '  ')?.number).toBe('20260001');
+	});
+
+	test('keeps the payment QR on by default and stores a per-invoice opt-out', () => {
+		const customer = createCustomer(customerInput);
+		const draft = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat', items: [], note: ''
+		});
+		expect(draft.showPaymentQr).toBe(true);
+		expect(updateInvoice(draft.id, { ...draft, showPaymentQr: false })?.showPaymentQr).toBe(false);
+		expect(createInvoice({ ...draft, customerId: customer.id, showPaymentQr: false }).showPaymentQr).toBe(false);
+	});
+
+	test('keeps invoices Slovak-only unless bilingual is requested', () => {
+		const customer = createCustomer(customerInput);
+		const draft = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat', items: [], note: ''
+		});
+		expect(draft.bilingual).toBe(false);
+		expect(updateInvoice(draft.id, { ...draft, bilingual: true })?.bilingual).toBe(true);
+		expect(updateInvoice(draft.id, { ...draft, bilingual: false })?.bilingual).toBe(false);
+		expect(createInvoice({ ...draft, customerId: customer.id, bilingual: true }).bilingual).toBe(true);
+	});
+
+	test('storno voids an issued invoice, keeps its number, and blocks payments', () => {
+		const customer = createCustomer(customerInput);
+		const draft = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat',
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 0, discountPct: 0 }],
+			note: ''
+		});
+		expect(() => cancelInvoice(draft.id, 'omyl')).toThrow('draft');
+		issueInvoice(draft.id);
+
+		const cancelledInvoice = cancelInvoice(draft.id, ' vystavené omylom ');
+		expect(cancelledInvoice).toMatchObject({ status: 'cancelled', cancelReason: 'vystavené omylom' });
+		expect(cancelledInvoice?.cancelledAt).not.toBe('');
+		expect(cancelledInvoice?.number).toBe('20260001');
+		expect(() => addPayment(draft.id, { amountCents: 100, date: '2026-07-10', note: '' })).toThrow('cancelled');
+		expect(() => deleteInvoice(draft.id)).toThrow('draft');
+
+		// The number stays reserved: the next invoice takes the following sequence.
+		const next = createInvoice({ ...draft, customerId: customer.id });
+		expect(issueInvoice(next.id)?.number).toBe('20260002');
+		// Cancelling twice is a no-op rather than an error.
+		expect(cancelInvoice(draft.id, 'znova')?.cancelReason).toBe('vystavené omylom');
+	});
+
+	test('a corrective invoice mirrors the original with negative amounts', () => {
+		const customer = createCustomer(customerInput);
+		const draft = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'vat',
+			items: [{ description: 'Služba', quantity: 2, unit: 'ks', unitPriceCents: 10_000, vatRate: 23, discountPct: 0 }],
+			note: 'pôvodná'
+		});
+		expect(() => createCorrectiveInvoice(draft.id, '2026-08-02')).toThrow('issued');
+		const original = issueInvoice(draft.id)!;
+
+		const credit = createCorrectiveInvoice(original.id, '2026-08-02');
+		expect(credit).toMatchObject({
+			status: 'draft',
+			correctsInvoiceId: original.id,
+			customerId: customer.id,
+			vatMode: 'vat',
+			showPaymentQr: false
+		});
+		expect(credit.items[0].unitPriceCents).toBe(-10_000);
+		expect(credit.note).toContain(original.number);
+		expect(listCorrections(original.id).map((row) => row.id)).toEqual([credit.id]);
+
+		const issuedCredit = issueInvoice(credit.id)!;
+		expect(issuedCredit.number).toBe('20260002');
+		expect(issuedCredit.totals.totalCents).toBe(-24_600);
+		expect(() => addPayment(credit.id, { amountCents: 100, date: '2026-08-03', note: '' })).toThrow('corrective');
+		expect(() => createCorrectiveInvoice(credit.id, '2026-08-04')).toThrow('again');
+	});
+
+	test('dashboard ignores cancelled invoices and subtracts corrective ones', () => {
+		const customer = createCustomer(customerInput);
+		const base = {
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-10',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat' as const, note: '',
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 0, discountPct: 0 }]
+		};
+		const kept = createInvoice(base);
+		issueInvoice(kept.id);
+		const voided = createInvoice(base);
+		issueInvoice(voided.id);
+		cancelInvoice(voided.id, 'omyl');
+
+		expect(getDashboardStats('2026-07-20')).toMatchObject({
+			unpaidCents: 10_000, overdueCents: 10_000, overdueCount: 1, revenueMonthCents: 10_000
+		});
+
+		const credit = createCorrectiveInvoice(kept.id, '2026-07-06');
+		issueInvoice(credit.id);
+		expect(getDashboardStats('2026-07-20')).toMatchObject({
+			unpaidCents: 0,
+			revenueMonthCents: 0,
+			// Credit notes stay out of the overdue figures, so the original still shows there.
+			overdueCents: 10_000,
+			overdueCount: 1
 		});
 	});
 

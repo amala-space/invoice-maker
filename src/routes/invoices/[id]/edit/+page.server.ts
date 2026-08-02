@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { parseItems, text, vatMode } from '$lib/server/forms';
+import { checkbox, parseItems, text, vatMode } from '$lib/server/forms';
 import { listCustomers } from '$lib/server/repos/customers';
 import { getInvoice, updateInvoice } from '$lib/server/repos/invoices';
 import type { Actions, PageServerLoad } from './$types';
@@ -19,7 +19,8 @@ export const actions: Actions = {
 		updateInvoice(params.id, {
 			customerId: text(data, 'customerId'), currency: text(data, 'currency') || 'EUR',
 			issueDate: text(data, 'issueDate'), dueDate: text(data, 'dueDate'), deliveryDate: text(data, 'deliveryDate'),
-			vatMode: vatMode(data), items, note: text(data, 'note')
+			vatMode: vatMode(data), items, note: text(data, 'note'),
+			bilingual: checkbox(data, 'bilingual'), showPaymentQr: checkbox(data, 'showPaymentQr')
 		});
 		redirect(303, `/invoices/${params.id}`);
 	}

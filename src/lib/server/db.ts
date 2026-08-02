@@ -120,7 +120,19 @@ const MIGRATIONS: string[] = [
 	CREATE INDEX idx_payments_invoice ON payments(invoice_id);
 	`,
 	`
-	CREATE TABLE quotes (
+	ALTER TABLE invoices ADD COLUMN bilingual INTEGER NOT NULL DEFAULT 0;
+	`,
+	`
+	ALTER TABLE invoices ADD COLUMN show_payment_qr INTEGER NOT NULL DEFAULT 1;
+	`,
+	`
+	ALTER TABLE invoices ADD COLUMN corrects_invoice_id TEXT REFERENCES invoices(id);
+	ALTER TABLE invoices ADD COLUMN cancelled_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE invoices ADD COLUMN cancel_reason TEXT NOT NULL DEFAULT '';
+	CREATE INDEX idx_invoices_corrects ON invoices(corrects_invoice_id);
+	`,
+	`
+	CREATE TABLE IF NOT EXISTS quotes (
 		id TEXT PRIMARY KEY,
 		number TEXT UNIQUE,
 		status TEXT NOT NULL DEFAULT 'draft',
@@ -138,8 +150,8 @@ const MIGRATIONS: string[] = [
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	);
-	CREATE INDEX idx_quotes_status ON quotes(status);
-	CREATE INDEX idx_quotes_converted_invoice ON quotes(converted_invoice_id);
+	CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes(status);
+	CREATE INDEX IF NOT EXISTS idx_quotes_converted_invoice ON quotes(converted_invoice_id);
 	`
 ];
 
