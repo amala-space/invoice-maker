@@ -1,19 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import path from 'node:path';
+import type { DesktopServerInput, PdfBridgeToken, PdfBridgeTokenGenerator, WaitForServerOptions } from './types';
 
-export interface DesktopServerEnvironmentInput {
-	dataDir: string;
-	host: string;
-	port: number;
-}
-
-export interface WaitForServerOptions {
-	timeoutMs?: number;
-	intervalMs?: number;
-	fetch?: (url: string) => Promise<{ ok: boolean }>;
-	sleep?: (milliseconds: number) => Promise<void>;
-	now?: () => number;
-}
+export type {
+	DesktopServerInput,
+	PdfBridgeToken,
+	PdfBridgeTokenGenerator,
+	WaitForServerOptions
+} from './types';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
@@ -35,18 +30,28 @@ export function dataDirectory(
 export function serverEnvironment({
 	dataDir,
 	host,
-	port
-}: DesktopServerEnvironmentInput): Record<string, string> {
+	port,
+	pdfToken
+}: DesktopServerInput): Record<string, string> {
 	if (host !== '127.0.0.1') {
 		throw new Error('Desktop server host must be 127.0.0.1');
 	}
 
 	return {
 		INVOICE_MAKER_DATA_DIR: dataDir,
+		DATA_DIR: dataDir,
 		HOST: host,
 		PORT: String(port),
-		ORIGIN: `http://${host}:${port}`
+		ORIGIN: `http://${host}:${port}`,
+		INVOICEOS_PDF_TOKEN: pdfToken
 	};
+}
+
+/** Creates a fresh, cryptographically strong token for one desktop launch. */
+export function generatePdfBridgeToken(
+	generateUuid: PdfBridgeTokenGenerator = randomUUID
+): PdfBridgeToken {
+	return generateUuid();
 }
 
 /**

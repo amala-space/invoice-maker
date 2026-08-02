@@ -2,10 +2,20 @@ import net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	dataDirectory,
+	generatePdfBridgeToken,
 	reserveLoopbackPort,
 	serverEnvironment,
 	waitForServer
 } from './runtime';
+import type { DesktopServerInput, PdfBridgeToken } from './types';
+
+const pdfToken = '8f6099dc-f0f2-4f0d-9bf1-2fa2f9e5521e' as PdfBridgeToken;
+const desktopServerInput: DesktopServerInput = {
+	dataDir: 'C:/Invoice Maker/data',
+	host: '127.0.0.1',
+	port: 4567,
+	pdfToken
+};
 
 describe('dataDirectory', () => {
 	it('uses the repository data directory during development', () => {
@@ -26,12 +36,14 @@ describe('serverEnvironment', () => {
 		const originalDataDirectory = process.env.INVOICE_MAKER_DATA_DIR;
 
 		expect(
-			serverEnvironment({ dataDir: 'C:/Invoice Maker/data', host: '127.0.0.1', port: 4567 })
+			serverEnvironment(desktopServerInput)
 		).toEqual({
 				INVOICE_MAKER_DATA_DIR: 'C:/Invoice Maker/data',
+				DATA_DIR: 'C:/Invoice Maker/data',
 				HOST: '127.0.0.1',
 				PORT: '4567',
-				ORIGIN: 'http://127.0.0.1:4567'
+				ORIGIN: 'http://127.0.0.1:4567',
+				INVOICEOS_PDF_TOKEN: pdfToken
 			});
 
 		expect(process.env.INVOICE_MAKER_DATA_DIR).toBe(originalDataDirectory);
@@ -39,8 +51,23 @@ describe('serverEnvironment', () => {
 
 	it('rejects a host that is not the required loopback address', () => {
 		expect(() =>
-			serverEnvironment({ dataDir: 'C:/Invoice Maker/data', host: '0.0.0.0', port: 4567 })
+			serverEnvironment({ ...desktopServerInput, host: '0.0.0.0' })
 		).toThrow('Desktop server host must be 127.0.0.1');
+	});
+});
+
+describe('generatePdfBridgeToken', () => {
+	it('uses an injected UUID source when one is supplied', () => {
+		expect(generatePdfBridgeToken(() => pdfToken)).toBe(pdfToken);
+	});
+
+	it('creates unique UUID-shaped tokens for each launch', () => {
+		const first = generatePdfBridgeToken();
+		const second = generatePdfBridgeToken();
+
+		expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+		expect(second).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+		expect(first).not.toBe(second);
 	});
 });
 
