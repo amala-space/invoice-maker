@@ -39,6 +39,14 @@ DATA_DIR=~/Documents/InvoiceOS PORT=4173 ORIGIN=http://127.0.0.1:4173 node build
 
 `ORIGIN` must match the URL you open in the browser, otherwise form submissions are rejected (SvelteKit CSRF protection).
 
+## Windows app: installation and updates
+
+Download the latest **InvoiceOS Setup** installer from the [GitHub Releases](https://github.com/amala-space/invoice-maker/releases) page and run it. The Windows installer is per-user, and your invoices remain in your Windows per-user application-data folder rather than the installation directory.
+
+When installed from a release, InvoiceOS checks the public GitHub Releases feed for updates. It asks before downloading an update and again before restarting to install it, so it never replaces the running app without confirmation.
+
+For publishers, create and push a stable `vX.Y.Z` tag in the public `amala-space/invoice-maker` repository. The Windows GitHub Actions workflow is the authoritative check that `better-sqlite3` is rebuilt for Electron and that the NSIS installer packages correctly. Releases are not code-signed yet, so Windows may show its usual unsigned-app warning.
+
 ## Tests
 
 ```bash
