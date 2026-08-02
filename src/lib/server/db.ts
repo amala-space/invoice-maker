@@ -118,6 +118,28 @@ const MIGRATIONS: string[] = [
 	CREATE INDEX idx_invoices_status ON invoices(status);
 	CREATE INDEX idx_invoices_customer ON invoices(customer_id);
 	CREATE INDEX idx_payments_invoice ON payments(invoice_id);
+	`,
+	`
+	CREATE TABLE quotes (
+		id TEXT PRIMARY KEY,
+		number TEXT UNIQUE,
+		status TEXT NOT NULL DEFAULT 'draft',
+		customer_id TEXT REFERENCES customers(id),
+		customer_snapshot TEXT,
+		supplier_snapshot TEXT,
+		currency TEXT NOT NULL DEFAULT 'EUR',
+		issue_date TEXT NOT NULL DEFAULT '',
+		valid_until TEXT NOT NULL DEFAULT '',
+		vat_mode TEXT NOT NULL DEFAULT 'vat',
+		items TEXT NOT NULL DEFAULT '[]',
+		note TEXT NOT NULL DEFAULT '',
+		totals TEXT NOT NULL DEFAULT '{}',
+		converted_invoice_id TEXT UNIQUE REFERENCES invoices(id),
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX idx_quotes_status ON quotes(status);
+	CREATE INDEX idx_quotes_converted_invoice ON quotes(converted_invoice_id);
 	`
 ];
 

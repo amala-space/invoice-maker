@@ -10,6 +10,11 @@ export interface InvoiceDefaults {
 	defaultUnit: string;
 }
 
+export interface QuoteDefaults {
+	numberingScheme: string;
+	validityDays: number;
+}
+
 export const EMPTY_COMPANY: CompanyProfile = {
 	name: '',
 	ico: '',
@@ -34,6 +39,11 @@ export const DEFAULT_INVOICE_DEFAULTS: InvoiceDefaults = {
 	defaultVatRate: 23,
 	defaultNote: '',
 	defaultUnit: 'ks'
+};
+
+export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
+	numberingScheme: 'CP-YYYY/###',
+	validityDays: 14
 };
 
 function getSetting<T>(key: string, fallback: T): T {
@@ -65,4 +75,12 @@ export function getInvoiceDefaults(): InvoiceDefaults {
 
 export function saveInvoiceDefaults(defaults: InvoiceDefaults): void {
 	saveSetting('invoiceDefaults', defaults);
+}
+
+export function getQuoteDefaults(): QuoteDefaults {
+	return getSetting('quoteDefaults', DEFAULT_QUOTE_DEFAULTS);
+}
+
+export function saveQuoteDefaults(defaults: QuoteDefaults): void {
+	saveSetting('quoteDefaults', defaults);
 }

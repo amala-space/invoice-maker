@@ -14,7 +14,13 @@ import {
 	listInvoices,
 	updateInvoice
 } from './invoices';
-import { getCompany, getInvoiceDefaults, saveCompany, saveInvoiceDefaults } from './settings';
+import {
+	getCompany,
+	getInvoiceDefaults,
+	getQuoteDefaults,
+	saveCompany,
+	saveInvoiceDefaults
+} from './settings';
 
 let dir: string;
 
@@ -46,8 +52,9 @@ afterEach(() => {
 describe('database and repositories', () => {
 	test('migrates a new database once and enables foreign keys', () => {
 		const db = getDb();
-		expect(db.pragma('user_version', { simple: true })).toBe(2);
+		expect(db.pragma('user_version', { simple: true })).toBe(3);
 		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+		expect(getQuoteDefaults()).toMatchObject({ numberingScheme: 'CP-YYYY/###', validityDays: 14 });
 		expect(() => getDb()).not.toThrow();
 	});
 
