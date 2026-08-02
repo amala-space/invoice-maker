@@ -133,6 +133,37 @@ describe('desktop host', () => {
 		expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 	});
 
+	it('rejects promptly and can retry after an early zero-exit child', async () => {
+		const firstChild = eventedChild();
+		const secondChild = eventedChild();
+		const spawn = vi.fn().mockReturnValueOnce(firstChild).mockReturnValueOnce(secondChild);
+		const waitForServer = vi
+			.fn()
+			.mockImplementationOnce(() => new Promise<void>(() => undefined))
+			.mockResolvedValueOnce(undefined);
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer,
+			mkdir: vi.fn(),
+			spawn,
+			createWindow: vi.fn(() => ({ loadURL: vi.fn() }))
+		});
+
+		const starting = host.start();
+		await vi.waitFor(() => expect(firstChild.listenerCount('exit')).toBeGreaterThan(0));
+		firstChild.emit('exit', 0, null);
+
+		await expect(starting).rejects.toThrow('exited before readiness with exit code 0');
+		expect(firstChild.kill).toHaveBeenCalledWith('SIGTERM');
+		await host.start();
+		expect(spawn).toHaveBeenCalledTimes(2);
+	});
+
 	it('cleans up and can retry when creating the window fails after readiness', async () => {
 		const firstChild: ChildProcessLike = { killed: false, kill: vi.fn() };
 		const secondChild: ChildProcessLike = { killed: false, kill: vi.fn() };

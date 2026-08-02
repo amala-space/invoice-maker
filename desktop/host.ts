@@ -126,7 +126,7 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 					if (waitingForReadiness) reject(startupError(error.message, stderr, pdfToken));
 				});
 				child?.once?.('exit', (code, signal) => {
-					if (waitingForReadiness && code !== null && code !== 0) {
+					if (waitingForReadiness && code !== null) {
 						reject(startupError(`exited before readiness with exit code ${code}`, stderr, pdfToken));
 					} else if (waitingForReadiness && signal) {
 						reject(startupError(`exited before readiness from signal ${signal}`, stderr, pdfToken));
