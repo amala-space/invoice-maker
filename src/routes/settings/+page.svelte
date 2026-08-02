@@ -28,6 +28,9 @@
 			<div class="grid grid-cols-3 gap-4"><label class="field">Mena<input name="currency" value={data.defaults.currency} /></label><label class="field">DPH %<input name="defaultVatRate" type="number" value={data.defaults.defaultVatRate} /></label><label class="field">Jednotka<input name="defaultUnit" value={data.defaults.defaultUnit} /></label></div>
 			<label class="field">Poznámka<textarea name="defaultNote" rows="3">{data.defaults.defaultNote}</textarea></label>
 		</section>
+		<section class="card grid gap-4"><h2 class="text-lg font-bold">Predvolené cenové ponuky</h2>
+			<div class="grid gap-4 sm:grid-cols-2"><label class="field">Číslovanie<input name="quoteNumberingScheme" value={data.quoteDefaults.numberingScheme} /></label><label class="field">Platnosť (dni)<input name="quoteValidityDays" type="number" min="0" value={data.quoteDefaults.validityDays} /></label></div>
+		</section>
 		<button class="btn-primary w-full sm:w-auto sm:justify-self-end">Uložiť nastavenia</button>
 	</div>
 </form>

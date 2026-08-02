@@ -95,3 +95,26 @@ export interface Invoice {
 	createdAt: string;
 	updatedAt: string;
 }
+
+/** A non-binding commercial quotation, numbered independently from invoices. */
+export type QuoteStatus = 'draft' | 'issued' | 'accepted' | 'rejected' | 'expired';
+
+export interface Quote {
+	id: string;
+	number: string | null;
+	status: QuoteStatus;
+	customerId: string | null;
+	customerSnapshot: CustomerDetails | null;
+	supplierSnapshot: CompanyProfile | null;
+	currency: string;
+	issueDate: string;
+	validUntil: string;
+	vatMode: VatMode;
+	items: LineItem[];
+	note: string;
+	totals: InvoiceTotals;
+	/** The one invoice draft created from this quote, if any. */
+	convertedInvoiceId: string | null;
+	createdAt: string;
+	updatedAt: string;
+}
