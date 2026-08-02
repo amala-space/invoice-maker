@@ -6,8 +6,11 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const QUOTE_ID = /^[A-Za-z0-9_-]+$/;
 
 function tokenMatches(value: string | null, expected: string | undefined): boolean {
-	if (!expected || !value || value.length !== expected.length) return false;
-	return timingSafeEqual(Buffer.from(value), Buffer.from(expected));
+	if (!expected || !value) return false;
+	const valueBytes = Buffer.from(value, 'utf8');
+	const expectedBytes = Buffer.from(expected, 'utf8');
+	if (valueBytes.byteLength !== expectedBytes.byteLength) return false;
+	return timingSafeEqual(valueBytes, expectedBytes);
 }
 
 function isAuthorized(request: Request, address: string): boolean {

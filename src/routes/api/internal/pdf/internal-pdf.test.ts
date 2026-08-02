@@ -40,6 +40,16 @@ describe('internal desktop PDF validation endpoint', () => {
 		expect(await unauthorized.text()).not.toContain('private-token');
 	});
 
+	test('safely rejects a non-ASCII bearer value with the same JavaScript length as the token', async () => {
+		const response = await POST(event(new Request('http://127.0.0.1/api/internal/pdf', {
+			method: 'POST',
+			headers: { authorization: `Bearer é${'a'.repeat(12)}` },
+			body: JSON.stringify({ quoteId: 'quote-123' })
+		})));
+
+		expect(response.status).toBe(403);
+	});
+
 	test('returns only the canonical print path for an issued quote', async () => {
 		const quote = issueQuote(createQuote({
 			customerId: null,

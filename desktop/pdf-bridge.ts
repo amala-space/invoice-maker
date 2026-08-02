@@ -63,8 +63,11 @@ function isLoopbackOrigin(origin: string): boolean {
 }
 
 function tokensMatch(actual: string | null, expected: string): boolean {
-	if (!actual || actual.length !== expected.length) return false;
-	return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
+	if (!actual) return false;
+	const actualBytes = Buffer.from(actual, 'utf8');
+	const expectedBytes = Buffer.from(expected, 'utf8');
+	if (actualBytes.byteLength !== expectedBytes.byteLength) return false;
+	return timingSafeEqual(actualBytes, expectedBytes);
 }
 
 function hasToken(request: Request, token: string): boolean {
@@ -242,7 +245,8 @@ export function createNativePdfBridge(dependencies: NativePdfBridgeDependencies)
 			const { printPath } = (await withTimeout(
 				validation.json() as Promise<{ printPath?: unknown }>,
 				timeoutMs,
-				'reading quote PDF validation'
+				'reading quote PDF validation',
+				() => controller.abort()
 			)) as { printPath?: unknown };
 			const expectedUrl = quotePrintUrl(dependencies.origin, quoteId);
 			if (typeof printPath !== 'string' || new URL(printPath, dependencies.origin).toString() !== expectedUrl) {

@@ -108,9 +108,13 @@ describe('native PDF bridge', () => {
 		const remotePeer = await bridge.handle(new Request('http://127.0.0.1:8765/quote', {
 			method: 'POST', headers: { authorization: 'Bearer private-token' }, body: JSON.stringify({ quoteId: 'quote-123' })
 		}), '10.0.0.2');
+		const nonAsciiToken = await bridge.handle(new Request('http://127.0.0.1:8765/quote', {
+			method: 'POST', headers: { authorization: `Bearer é${'a'.repeat(12)}` }, body: JSON.stringify({ quoteId: 'quote-123' })
+		}), '127.0.0.1');
 
 		expect(missingToken.status).toBe(403);
 		expect(remotePeer.status).toBe(403);
+		expect(nonAsciiToken.status).toBe(403);
 		expect(createWindow).not.toHaveBeenCalled();
 	});
 
@@ -190,6 +194,16 @@ describe('native PDF bridge', () => {
 			request.write('x');
 		});
 		expect(unauthorized).toBe(403);
+
+		const nonAsciiToken = await new Promise<number>((resolve, reject) => {
+			const request = httpRequest(`${origin}/quote`, {
+				method: 'POST', headers: { authorization: `Bearer é${'a'.repeat(12)}`, 'content-type': 'application/json' }
+			});
+			request.once('response', (response) => resolve(response.statusCode ?? 0));
+			request.once('error', reject);
+			request.end('{}');
+		});
+		expect(nonAsciiToken).toBe(403);
 
 		const oversized = await new Promise<number>((resolve, reject) => {
 			const request = httpRequest(`${origin}/quote`, {
@@ -283,11 +297,16 @@ describe('native PDF bridge', () => {
 	});
 
 	it('times out a validation body that never completes', async () => {
+		let signal: AbortSignal | undefined;
 		const bridge = createNativePdfBridge({
 			origin: 'http://127.0.0.1:4567', token: 'private-token', timeoutMs: 1, createWindow: vi.fn(),
-			fetch: vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => new Promise(() => undefined) } as Response))
+			fetch: vi.fn((_, init) => {
+				signal = init?.signal as AbortSignal;
+				return Promise.resolve({ ok: true, status: 200, json: () => new Promise(() => undefined) } as Response);
+			})
 		});
 
 		expect((await bridge.handle(quoteRequest('quote-123'), '127.0.0.1')).status).toBe(504);
+		expect(signal?.aborted).toBe(true);
 	});
 });
