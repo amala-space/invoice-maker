@@ -45,6 +45,7 @@ export function createDesktopMain({
 				await updater.start();
 			} catch (error) {
 				const detail = error instanceof Error ? error.message : String(error);
+				host.stop();
 				showStartupError('InvoiceOS could not start', detail);
 				isQuitting = true;
 				app.quit();

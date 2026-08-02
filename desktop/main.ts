@@ -65,6 +65,28 @@ const desktopMain = createDesktopMain({
 	updater: createDesktopUpdater({
 		isPackaged: app.isPackaged,
 		updater: autoUpdater,
+		confirmDownload: async () => {
+			const result = await dialog.showMessageBox({
+				type: 'info',
+				title: 'Update available',
+				message: 'A newer version of InvoiceOS is available.',
+				buttons: ['Download update', 'Later'],
+				defaultId: 1,
+				cancelId: 1
+			});
+			return result.response === 0;
+		},
+		confirmRestart: async () => {
+			const result = await dialog.showMessageBox({
+				type: 'info',
+				title: 'Update ready',
+				message: 'The update has downloaded. Restart InvoiceOS to install it now?',
+				buttons: ['Restart now', 'Later'],
+				defaultId: 1,
+				cancelId: 1
+			});
+			return result.response === 0;
+		},
 		reportError: (message) => console.error(`[InvoiceOS updater] ${message}`)
 	}),
 	showStartupError: (title, detail) => dialog.showErrorBox(title, detail)

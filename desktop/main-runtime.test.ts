@@ -38,6 +38,7 @@ describe('desktop main runtime', () => {
 		await runtime.start();
 
 		expect(showStartupError).toHaveBeenCalledWith('InvoiceOS could not start', 'server unavailable');
+		expect(host.stop).toHaveBeenCalledOnce();
 		expect(app.quit).toHaveBeenCalledOnce();
 		expect(updater.start).not.toHaveBeenCalled();
 	});
