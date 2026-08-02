@@ -25,7 +25,7 @@ describe('dataDirectory', () => {
 	});
 
 	it('uses the per-user application data directory when packaged', () => {
-		expect(dataDirectory('C:/Users/Ada/AppData/Roaming', true, '/projects/invoice-maker')).toBe(
+		expect(dataDirectory('C:/Users/Ada/AppData/Roaming/Invoice Maker', true, '/projects/invoice-maker')).toBe(
 			'C:/Users/Ada/AppData/Roaming/Invoice Maker/data'
 		);
 	});

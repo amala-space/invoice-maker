@@ -14,15 +14,16 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 /**
  * Returns the directory used for application data in the active runtime.
+ * `userDataPath` is Electron's already app-specific user-data directory.
  * `repositoryRoot` is injectable to keep development behavior deterministic.
  */
 export function dataDirectory(
-	appDataPath: string,
+	userDataPath: string,
 	isPackaged: boolean,
 	repositoryRoot = process.cwd()
 ): string {
 	return isPackaged
-		? path.join(appDataPath, 'Invoice Maker', 'data')
+		? path.join(userDataPath, 'data')
 		: path.join(repositoryRoot, 'data');
 }
 
