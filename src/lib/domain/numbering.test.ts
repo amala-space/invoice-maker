@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatInvoiceNumber, nextInvoiceNumber, variableSymbolFrom } from './numbering';
+import {
+	formatInvoiceNumber,
+	nextInvoiceNumber,
+	parseSequenceStart,
+	variableSymbolFrom
+} from './numbering';
 
 describe('formatInvoiceNumber', () => {
 	it('replaces YYYY with year and #### with zero-padded sequence', () => {
@@ -32,6 +37,43 @@ describe('nextInvoiceNumber', () => {
 
 	it('ignores numbers from other schemes/years it cannot parse', () => {
 		expect(nextInvoiceNumber('FA-YYYY/###', 2026, ['FA-2026/010', 'X99'])).toBe('FA-2026/011');
+	});
+});
+
+describe('parseSequenceStart', () => {
+	it('reads a full number in the scheme', () => {
+		expect(parseSequenceStart('YYYY####', 2026, '2026006')).toBe(6);
+		expect(parseSequenceStart('FA-YYYY/###', 2026, 'FA-2026/006')).toBe(6);
+	});
+
+	it('reads a bare sequence', () => {
+		expect(parseSequenceStart('YYYY####', 2026, '6')).toBe(6);
+		expect(parseSequenceStart('YYYY####', 2026, ' 42 ')).toBe(42);
+	});
+
+	it('ignores empty input and full numbers from another year', () => {
+		expect(parseSequenceStart('YYYY####', 2026, '')).toBeNull();
+		expect(parseSequenceStart('YYYY####', 2026, '2025006')).toBeNull();
+	});
+
+	it('rejects input that fits neither form', () => {
+		expect(parseSequenceStart('YYYY####', 2026, 'FA-2026/006')).toBeNull();
+		expect(parseSequenceStart('YYYY####', 2026, 'abc')).toBeNull();
+		expect(parseSequenceStart('YYYY####', 2026, '0')).toBeNull();
+	});
+});
+
+describe('nextInvoiceNumber with a custom start', () => {
+	it('starts at the requested sequence when nothing is issued yet', () => {
+		expect(nextInvoiceNumber('YYYY####', 2026, [], 6)).toBe('20260006');
+	});
+
+	it('keeps ascending when existing numbers are already past the start', () => {
+		expect(nextInvoiceNumber('YYYY####', 2026, ['20260009'], 6)).toBe('20260010');
+	});
+
+	it('applies the start again in a year with no numbers yet', () => {
+		expect(nextInvoiceNumber('YYYY####', 2027, ['20260009'], 6)).toBe('20270006');
 	});
 });
 

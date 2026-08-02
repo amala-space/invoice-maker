@@ -6,7 +6,7 @@
 <div class="mb-6"><h1 class="page-title">Nastavenia</h1><p class="muted mt-1">Firemné údaje, platby a predvolené hodnoty faktúr.</p></div>
 {#if form?.message}<p class="mb-4 rounded-xl bg-rose-50 p-3 text-rose-700">{form.message}</p>{/if}
 {#if form?.success}<p class="mb-4 rounded-xl bg-emerald-50 p-3 text-emerald-700">Nastavenia sú uložené.</p>{/if}
-<form method="POST" class="grid gap-6 lg:grid-cols-2">
+<form method="POST" class="grid items-start gap-6 lg:grid-cols-2">
 	<section class="card grid gap-4">
 		<h2 class="text-lg font-bold">Dodávateľ</h2>
 		<label class="field">Názov firmy<input id="name" name="name" required value={data.company.name} /></label>
@@ -20,11 +20,12 @@
 	</section>
 	<div class="grid content-start gap-6">
 		<section class="card grid gap-4"><h2 class="text-lg font-bold">Platba a DPH</h2>
-			<label class="field">IBAN<input name="iban" value={data.company.iban} /></label><label class="field">BIC / SWIFT<input name="bic" value={data.company.bic} /></label>
-			<label class="field">Režim DPH<select name="vatMode" value={data.company.vatMode}><option value="vat">Platiteľ DPH</option><option value="non_vat">Neplatiteľ DPH</option><option value="reverse_charge">Prenesenie daňovej povinnosti</option></select></label>
+			<label class="field">IBAN<input name="iban" value={data.company.iban} placeholder="SK31 1200 0000 1987 4263 7541" /></label><label class="field">BIC / SWIFT<input name="bic" value={data.company.bic} /></label>			<label class="field">Režim DPH<select name="vatMode" value={data.company.vatMode}><option value="vat">Platiteľ DPH</option><option value="non_vat">Neplatiteľ DPH</option><option value="reverse_charge">Prenesenie daňovej povinnosti</option></select></label>
 		</section>
 		<section class="card grid gap-4"><h2 class="text-lg font-bold">Predvolené faktúry</h2>
 			<div class="grid gap-4 sm:grid-cols-2"><label class="field">Číslovanie<input name="numberingScheme" value={data.defaults.numberingScheme} /></label><label class="field">Splatnosť (dni)<input name="dueDays" type="number" min="0" value={data.defaults.dueDays} /></label></div>
+			<label class="field">Začať číslovanie od<input name="numberingStart" value={data.defaults.numberingStart} placeholder="napr. 2026006 alebo 6" /><span class="text-xs font-normal text-slate-500">Prázdne = od 1. Vyššie už vystavené čísla majú prednosť.</span></label>
+			<label class="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" name="showBranding" value="1" checked={data.defaults.showBranding} /><span>Zobraziť logo InvoiceOS na faktúrach</span></label>
 			<div class="grid grid-cols-3 gap-4"><label class="field">Mena<input name="currency" value={data.defaults.currency} /></label><label class="field">DPH %<input name="defaultVatRate" type="number" value={data.defaults.defaultVatRate} /></label><label class="field">Jednotka<input name="defaultUnit" value={data.defaults.defaultUnit} /></label></div>
 			<label class="field">Poznámka<textarea name="defaultNote" rows="3">{data.defaults.defaultNote}</textarea></label>
 		</section>

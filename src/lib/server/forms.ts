@@ -9,6 +9,12 @@ export function numberValue(data: FormData, key: string, fallback = 0): number {
 	return Number.isFinite(value) ? value : fallback;
 }
 
+/** Unchecked checkboxes are absent from FormData, so missing means false. */
+export function checkbox(data: FormData, key: string): boolean {
+	const value = data.get(key);
+	return value !== null && value !== 'false' && value !== '0';
+}
+
 export function parseItems(data: FormData): LineItem[] {
 	const descriptions = data.getAll('itemDescription').map(String);
 	const quantities = data.getAll('itemQuantity').map(Number);

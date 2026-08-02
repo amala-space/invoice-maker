@@ -3,11 +3,15 @@ import { getDb } from '../db';
 
 export interface InvoiceDefaults {
 	numberingScheme: string;
+	/** Optional floor for the sequence: a full number ("2026006") or a bare sequence ("6"). */
+	numberingStart: string;
 	dueDays: number;
 	currency: string;
 	defaultVatRate: number;
 	defaultNote: string;
 	defaultUnit: string;
+	/** Render the InvoiceOS wordmark on print/PDF invoices. */
+	showBranding: boolean;
 }
 
 export interface QuoteDefaults {
@@ -34,11 +38,13 @@ export const EMPTY_COMPANY: CompanyProfile = {
 
 export const DEFAULT_INVOICE_DEFAULTS: InvoiceDefaults = {
 	numberingScheme: 'YYYY####',
+	numberingStart: '',
 	dueDays: 14,
 	currency: 'EUR',
 	defaultVatRate: 23,
 	defaultNote: '',
-	defaultUnit: 'ks'
+	defaultUnit: 'ks',
+	showBranding: true
 };
 
 export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
