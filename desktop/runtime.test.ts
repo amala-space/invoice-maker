@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	dataDirectory,
@@ -35,6 +36,12 @@ describe('serverEnvironment', () => {
 
 		expect(process.env.INVOICE_MAKER_DATA_DIR).toBe(originalDataDirectory);
 	});
+
+	it('rejects a host that is not the required loopback address', () => {
+		expect(() =>
+			serverEnvironment({ dataDir: 'C:/Invoice Maker/data', host: '0.0.0.0', port: 4567 })
+		).toThrow('Desktop server host must be 127.0.0.1');
+	});
 });
 
 describe('reserveLoopbackPort', () => {
@@ -43,6 +50,14 @@ describe('reserveLoopbackPort', () => {
 
 		expect(Number.isInteger(port)).toBe(true);
 		expect(port).toBeGreaterThan(0);
+
+		await new Promise<void>((resolve, reject) => {
+			const server = net.createServer();
+			server.once('error', reject);
+			server.listen({ host: '127.0.0.1', port }, () => {
+				server.close((error) => (error ? reject(error) : resolve()));
+			});
+		});
 	});
 });
 

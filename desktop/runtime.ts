@@ -37,6 +37,10 @@ export function serverEnvironment({
 	host,
 	port
 }: DesktopServerEnvironmentInput): Record<string, string> {
+	if (host !== '127.0.0.1') {
+		throw new Error('Desktop server host must be 127.0.0.1');
+	}
+
 	return {
 		INVOICE_MAKER_DATA_DIR: dataDir,
 		HOST: host,
