@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	createDesktopHost,
@@ -5,6 +6,14 @@ import {
 	isAllowedLoopbackNavigation,
 	type ChildProcessLike
 } from './host';
+
+function eventedChild(): ChildProcessLike & EventEmitter {
+	const child = new EventEmitter() as ChildProcessLike & EventEmitter;
+	child.killed = false;
+	child.kill = vi.fn();
+	child.stderr = new EventEmitter();
+	return child;
+}
 
 describe('desktop host', () => {
 	it('uses the app data directory, starts the built server on loopback, then opens a hardened window', async () => {
@@ -62,6 +71,65 @@ describe('desktop host', () => {
 		});
 
 		await expect(host.start()).rejects.toThrow('Could not start the local InvoiceOS server: server did not start');
+		expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+	});
+
+	it('rejects promptly, redacts diagnostics, cleans up, and can retry after a spawn error', async () => {
+		const token = 'private-pdf-token';
+		const firstChild = eventedChild();
+		const secondChild = eventedChild();
+		const spawn = vi.fn().mockReturnValueOnce(firstChild).mockReturnValueOnce(secondChild);
+		const waitForServer = vi
+			.fn()
+			.mockImplementationOnce(() => new Promise<void>(() => undefined))
+			.mockResolvedValueOnce(undefined);
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer,
+			mkdir: vi.fn(),
+			spawn,
+			createWindow: vi.fn(() => ({ loadURL: vi.fn() })),
+			generateToken: () => token
+		});
+
+		const starting = host.start();
+		await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
+		firstChild.emit('error', new Error(`spawn failed: ${token}`));
+
+		await expect(starting).rejects.toThrow('spawn failed: [redacted]');
+		expect(firstChild.kill).toHaveBeenCalledWith('SIGTERM');
+		await host.start();
+		expect(spawn).toHaveBeenCalledTimes(2);
+	});
+
+	it('rejects promptly with sanitized stderr context after an early nonzero child exit', async () => {
+		const token = 'private-pdf-token';
+		const child = eventedChild();
+		const host = createDesktopHost({
+			userDataPath: '/data',
+			appPath: '/app',
+			isPackaged: false,
+			electronExecutable: '/electron',
+			preloadPath: '/preload.js',
+			reservePort: vi.fn().mockResolvedValue(4567),
+			waitForServer: vi.fn(() => new Promise<void>(() => undefined)),
+			mkdir: vi.fn(),
+			spawn: vi.fn(() => child),
+			createWindow: vi.fn(),
+			generateToken: () => token
+		});
+
+		const starting = host.start();
+		await vi.waitFor(() => expect(child.listenerCount('exit')).toBeGreaterThan(0));
+		child.stderr.emit('data', Buffer.from(`failed with ${token}`));
+		child.emit('exit', 12, null);
+
+		await expect(starting).rejects.toThrow('exit code 12: failed with [redacted]');
 		expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 	});
 

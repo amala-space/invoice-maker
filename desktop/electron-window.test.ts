@@ -50,4 +50,26 @@ describe('hardenDesktopWindow', () => {
 		}
 		expect(openExternal).not.toHaveBeenCalled();
 	});
+
+	it('blocks remote subframe navigation while allowing the local server origin', () => {
+		const webContentsOn = vi.fn();
+		const window = {
+			show: vi.fn(),
+			on: vi.fn(),
+			webContents: { on: webContentsOn, setWindowOpenHandler: vi.fn() }
+		};
+
+		hardenDesktopWindow(window, 'http://127.0.0.1:4567', vi.fn());
+		const frameNavigation = webContentsOn.mock.calls.find(
+			([event]) => event === 'will-frame-navigate'
+		)?.[1];
+		const remotePreventDefault = vi.fn();
+		const localPreventDefault = vi.fn();
+
+		frameNavigation({ preventDefault: remotePreventDefault }, 'https://example.com/embed');
+		frameNavigation({ preventDefault: localPreventDefault }, 'http://127.0.0.1:4567/embed');
+
+		expect(remotePreventDefault).toHaveBeenCalledOnce();
+		expect(localPreventDefault).not.toHaveBeenCalled();
+	});
 });

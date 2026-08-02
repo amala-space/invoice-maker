@@ -10,6 +10,11 @@ import {
 export interface ChildProcessLike {
 	killed: boolean;
 	kill(signal: NodeJS.Signals): boolean | void;
+	once?(event: 'error', listener: (error: Error) => void): unknown;
+	once?(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+	stderr?: {
+		on(event: 'data', listener: (chunk: Buffer | string) => void): unknown;
+	};
 }
 
 export interface DesktopWindowLike {
@@ -66,6 +71,17 @@ export function isAllowedLoopbackNavigation(targetUrl: string, origin: string): 
 	}
 }
 
+function sanitizeDiagnostic(value: string, token: PdfBridgeToken): string {
+	return value.replaceAll(token, '[redacted]').slice(-2_000);
+}
+
+function startupError(detail: string, stderr: string, token: PdfBridgeToken): Error {
+	const suffix = stderr ? `: ${sanitizeDiagnostic(stderr, token)}` : '';
+	return new Error(
+		`Could not start the local InvoiceOS server: ${sanitizeDiagnostic(detail, token)}${suffix}`
+	);
+}
+
 export function createDesktopHost(dependencies: DesktopHostDependencies): DesktopHost {
 	let child: ChildProcessLike | undefined;
 	let origin: string | undefined;
@@ -84,13 +100,14 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 
 			const port = await dependencies.reservePort();
 			origin = `http://127.0.0.1:${port}`;
+			const pdfToken = (dependencies.generateToken ?? generatePdfBridgeToken)();
 			const environment = {
 				...process.env,
 				...serverEnvironment({
 					dataDir,
 					host: '127.0.0.1',
 					port,
-					pdfToken: (dependencies.generateToken ?? generatePdfBridgeToken)()
+					pdfToken
 				}),
 				ELECTRON_RUN_AS_NODE: '1'
 			};
@@ -99,13 +116,33 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 				env: environment,
 				stdio: 'pipe'
 			});
+			let stderr = '';
+			child.stderr?.on('data', (chunk) => {
+				stderr = `${stderr}${chunk.toString()}`.slice(-2_000);
+			});
+			let waitingForReadiness = true;
+			const childStartupFailure = new Promise<never>((_resolve, reject) => {
+				child?.once?.('error', (error) => {
+					if (waitingForReadiness) reject(startupError(error.message, stderr, pdfToken));
+				});
+				child?.once?.('exit', (code, signal) => {
+					if (waitingForReadiness && code !== null && code !== 0) {
+						reject(startupError(`exited before readiness with exit code ${code}`, stderr, pdfToken));
+					} else if (waitingForReadiness && signal) {
+						reject(startupError(`exited before readiness from signal ${signal}`, stderr, pdfToken));
+					}
+				});
+			});
 
 			try {
-				await dependencies.waitForServer(`${origin}/`);
+				await Promise.race([dependencies.waitForServer(`${origin}/`), childStartupFailure]);
+				waitingForReadiness = false;
 			} catch (error) {
+				waitingForReadiness = false;
 				stop();
 				const detail = error instanceof Error ? error.message : String(error);
-				throw new Error(`Could not start the local InvoiceOS server: ${detail}`);
+				if (detail.startsWith('Could not start the local InvoiceOS server:')) throw error;
+				throw startupError(detail, stderr, pdfToken);
 			}
 
 			try {

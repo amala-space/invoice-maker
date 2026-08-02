@@ -8,7 +8,10 @@ interface DesktopBrowserWindow {
 	show(): void;
 	on(event: 'ready-to-show', listener: () => void): void;
 	webContents: {
-		on(event: 'will-navigate', listener: (event: NavigationEvent, url: string) => void): void;
+		on(
+			event: 'will-navigate' | 'will-frame-navigate',
+			listener: (event: NavigationEvent, url: string) => void
+		): void;
 		setWindowOpenHandler(listener: (details: { url: string }) => { action: 'deny' }): void;
 	};
 }
@@ -31,9 +34,11 @@ export function hardenDesktopWindow(
 	openExternal: ExternalLinkOpener
 ): void {
 	window.on('ready-to-show', () => window.show());
-	window.webContents.on('will-navigate', (event, targetUrl) => {
+	const preventExternalNavigation = (event: NavigationEvent, targetUrl: string) => {
 		if (!isAllowedLoopbackNavigation(targetUrl, origin)) event.preventDefault();
-	});
+	};
+	window.webContents.on('will-navigate', preventExternalNavigation);
+	window.webContents.on('will-frame-navigate', preventExternalNavigation);
 	window.webContents.setWindowOpenHandler(({ url }) => {
 		if (isSafeExternalHttpsUrl(url, origin)) void Promise.resolve(openExternal(url)).catch(() => undefined);
 		return { action: 'deny' };
