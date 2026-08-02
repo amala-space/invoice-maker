@@ -13,11 +13,29 @@ interface DesktopBrowserWindow {
 	};
 }
 
+export type ExternalLinkOpener = (url: string) => Promise<void> | void;
+
+function isSafeExternalHttpsUrl(targetUrl: string, origin: string): boolean {
+	try {
+		const parsed = new URL(targetUrl);
+		return parsed.protocol === 'https:' && parsed.origin !== origin;
+	} catch {
+		return false;
+	}
+}
+
 /** Apply navigation rules that keep the renderer confined to its local server. */
-export function hardenDesktopWindow(window: DesktopBrowserWindow, origin: string): void {
+export function hardenDesktopWindow(
+	window: DesktopBrowserWindow,
+	origin: string,
+	openExternal: ExternalLinkOpener
+): void {
 	window.on('ready-to-show', () => window.show());
 	window.webContents.on('will-navigate', (event, targetUrl) => {
 		if (!isAllowedLoopbackNavigation(targetUrl, origin)) event.preventDefault();
 	});
-	window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+	window.webContents.setWindowOpenHandler(({ url }) => {
+		if (isSafeExternalHttpsUrl(url, origin)) void Promise.resolve(openExternal(url)).catch(() => undefined);
+		return { action: 'deny' };
+	});
 }

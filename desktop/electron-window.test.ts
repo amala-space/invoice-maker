@@ -6,6 +6,7 @@ describe('hardenDesktopWindow', () => {
 		const willNavigate = vi.fn();
 		const setWindowOpenHandler = vi.fn();
 		const show = vi.fn();
+		const openExternal = vi.fn();
 		const window = {
 			show,
 			on: vi.fn((event: string, handler: () => void) => {
@@ -14,15 +15,39 @@ describe('hardenDesktopWindow', () => {
 			webContents: { on: willNavigate, setWindowOpenHandler }
 		};
 
-		hardenDesktopWindow(window, 'http://127.0.0.1:4567');
+		hardenDesktopWindow(window, 'http://127.0.0.1:4567', openExternal);
 
 		expect(show).toHaveBeenCalledOnce();
 		expect(setWindowOpenHandler).toHaveBeenCalledWith(expect.any(Function));
 		expect(setWindowOpenHandler.mock.calls[0][0]({ url: 'https://example.com' })).toEqual({ action: 'deny' });
+		expect(openExternal).toHaveBeenCalledWith('https://example.com');
 		expect(willNavigate).toHaveBeenCalledWith('will-navigate', expect.any(Function));
 
 		const preventDefault = vi.fn();
 		willNavigate.mock.calls[0][1]({ preventDefault }, 'https://example.com');
 		expect(preventDefault).toHaveBeenCalledOnce();
+	});
+
+	it('denies unsafe popup schemes without delegating them to the operating system', () => {
+		const setWindowOpenHandler = vi.fn();
+		const openExternal = vi.fn();
+		const window = {
+			show: vi.fn(),
+			on: vi.fn(),
+			webContents: { on: vi.fn(), setWindowOpenHandler }
+		};
+
+		hardenDesktopWindow(window, 'http://127.0.0.1:4567', openExternal);
+		const popup = setWindowOpenHandler.mock.calls[0][0];
+
+		for (const url of [
+			'http://example.com',
+			'file:///etc/passwd',
+			'javascript:alert(1)',
+			'http://127.0.0.1:4567/invoices'
+		]) {
+			expect(popup({ url })).toEqual({ action: 'deny' });
+		}
+		expect(openExternal).not.toHaveBeenCalled();
 	});
 });

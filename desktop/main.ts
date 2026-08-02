@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
 import { hardenDesktopWindow } from './electron-window.js';
 import { createDesktopHost } from './host.js';
 import { generatePdfBridgeToken, reserveLoopbackPort, waitForServer } from './runtime.js';
@@ -35,7 +35,7 @@ const host = createDesktopHost({
 		const window = new BrowserWindow(options);
 		const origin = host.getOrigin();
 		if (!origin) throw new Error('Desktop window was requested before a local server origin existed');
-		hardenDesktopWindow(window, origin);
+		hardenDesktopWindow(window, origin, (url) => shell.openExternal(url));
 		return window;
 	},
 	generateToken: () => pdfBridgeToken
