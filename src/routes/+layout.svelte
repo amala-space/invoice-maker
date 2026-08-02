@@ -7,6 +7,7 @@
 	const links = [
 		{ href: '/', label: 'Prehľad', icon: '⌂' },
 		{ href: '/invoices', label: 'Faktúry', icon: '▤' },
+		{ href: '/quotes', label: 'Ponuky', icon: '✦' },
 		{ href: '/customers', label: 'Zákazníci', icon: '♙' },
 		{ href: '/settings', label: 'Nastavenia', icon: '⚙' }
 	];
@@ -27,13 +28,13 @@
 					<a href={link.href} class={`rounded-lg px-3 py-2 text-sm font-semibold ${active(link.href) ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`}>{link.label}</a>
 				{/each}
 			</nav>
-			<a class="btn-primary" href="/invoices/new">+ Nová faktúra</a>
+			<a class="btn-primary" href="/invoices/new">+ Nový doklad</a>
 		</div>
 	</header>
 	<main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">{@render children()}</main>
 </div>
 
-<nav class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-slate-200 bg-white px-2 pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Mobilná navigácia">
+<nav class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white px-2 pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Mobilná navigácia">
 	{#each links as link}
 		<a href={link.href} class={`flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${active(link.href) ? 'text-indigo-700' : 'text-slate-500'}`}>
 			<span class="text-lg" aria-hidden="true">{link.icon}</span>{link.label}

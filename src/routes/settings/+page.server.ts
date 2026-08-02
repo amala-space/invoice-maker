@@ -1,9 +1,20 @@
 import { fail } from '@sveltejs/kit';
-import { getCompany, getInvoiceDefaults, saveCompany, saveInvoiceDefaults } from '$lib/server/repos/settings';
+import {
+	getCompany,
+	getInvoiceDefaults,
+	getQuoteDefaults,
+	saveCompany,
+	saveInvoiceDefaults,
+	saveQuoteDefaults
+} from '$lib/server/repos/settings';
 import { numberValue, text, vatMode } from '$lib/server/forms';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = () => ({ company: getCompany(), defaults: getInvoiceDefaults() });
+export const load: PageServerLoad = () => ({
+	company: getCompany(),
+	defaults: getInvoiceDefaults(),
+	quoteDefaults: getQuoteDefaults()
+});
 
 export const actions: Actions = {
 	default: async ({ request }) => {
@@ -33,6 +44,10 @@ export const actions: Actions = {
 			defaultVatRate: numberValue(data, 'defaultVatRate', 23),
 			defaultNote: text(data, 'defaultNote'),
 			defaultUnit: text(data, 'defaultUnit') || 'ks'
+		});
+		saveQuoteDefaults({
+			numberingScheme: text(data, 'quoteNumberingScheme') || 'CP-YYYY/###',
+			validityDays: numberValue(data, 'quoteValidityDays', 14)
 		});
 		return { success: true };
 	}

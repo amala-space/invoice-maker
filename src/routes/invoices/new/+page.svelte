@@ -10,7 +10,7 @@
 	function addItem() { items.push(newItem()); }
 	function money(cents: number) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency: data.defaults.currency }).format(cents / 100); }
 </script>
-<div class="mb-6"><a href="/invoices" class="muted hover:text-indigo-700">← Faktúry</a><h1 class="page-title mt-2">Nová faktúra</h1></div>
+<div class="mb-6 flex items-start justify-between gap-4"><div><a href="/invoices" class="muted hover:text-indigo-700">← Faktúry</a><h1 class="page-title mt-2">Nová faktúra</h1></div><a class="btn-secondary" href="/quotes/new">Vytvoriť cenovú ponuku</a></div>
 {#if form?.message}<p class="mb-4 rounded-xl bg-rose-50 p-3 text-rose-700">{form.message}</p>{/if}
 <form method="POST" class="grid gap-6 xl:grid-cols-[1fr_22rem]">
 <div class="grid gap-6"><section class="card grid gap-4 md:grid-cols-2"><h2 class="text-lg font-bold md:col-span-2">Základné údaje</h2><div class="md:col-span-2"><CustomerPicker /></div><label class="field">Dátum vystavenia<input name="issueDate" type="date" value={data.today} /></label><label class="field">Dátum dodania<input name="deliveryDate" type="date" value={data.today} /></label><label class="field">Splatnosť<input name="dueDate" type="date" value={data.dueDate} /></label><label class="field">Režim DPH<select name="vatMode" bind:value={vatMode}><option value="vat">Platiteľ DPH</option><option value="non_vat">Neplatiteľ DPH</option><option value="reverse_charge">Prenesenie DPH</option></select></label><input type="hidden" name="currency" value={data.defaults.currency} /></section>
