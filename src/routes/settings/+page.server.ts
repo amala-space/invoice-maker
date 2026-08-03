@@ -11,12 +11,14 @@ import { isValidIban, normalizeIban } from '$lib/domain/iban';
 import { parseSequenceStart } from '$lib/domain/numbering';
 import { todayISO } from '$lib/server/db';
 import { checkbox, numberValue, text, vatMode } from '$lib/server/forms';
+import { APP_VERSION } from '$lib/server/version';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => ({
 	company: getCompany(),
 	defaults: getInvoiceDefaults(),
-	quoteDefaults: getQuoteDefaults()
+	quoteDefaults: getQuoteDefaults(),
+	appVersion: APP_VERSION
 });
 
 export const actions: Actions = {

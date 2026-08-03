@@ -1,6 +1,35 @@
 <script lang="ts">
 	import IcoLookupButton from '$lib/components/IcoLookupButton.svelte';
+	import type { DesktopUpdateStatus } from '../../../desktop/preload-runtime';
 	let { data, form } = $props();
+
+	// Only the packaged desktop app exposes this bridge; in a browser there is nothing to update.
+	const desktop = $derived(
+		typeof window === 'undefined'
+			? undefined
+			: (window as { desktop?: { checkForUpdates?(): Promise<DesktopUpdateStatus> } }).desktop
+	);
+	let updateMessage = $state('');
+	let checking = $state(false);
+
+	async function checkForUpdates() {
+		if (!desktop?.checkForUpdates) return;
+		checking = true;
+		updateMessage = 'Kontrolujem…';
+		try {
+			const status = await desktop.checkForUpdates();
+			updateMessage =
+				status.state === 'available'
+					? `K dispozícii je verzia ${status.availableVersion}. Aplikácia ponúkne stiahnutie.`
+					: status.state === 'error'
+						? 'Kontrolu aktualizácií sa nepodarilo dokončiť.'
+						: 'Používate najnovšiu verziu.';
+		} catch {
+			updateMessage = 'Kontrolu aktualizácií sa nepodarilo dokončiť.';
+		} finally {
+			checking = false;
+		}
+	}
 </script>
 
 <div class="mb-6"><h1 class="page-title">Nastavenia</h1><p class="muted mt-1">Firemné údaje, platby a predvolené hodnoty faktúr.</p></div>
@@ -31,6 +60,15 @@
 		</section>
 		<section class="card grid gap-4"><h2 class="text-lg font-bold">Predvolené cenové ponuky</h2>
 			<div class="grid gap-4 sm:grid-cols-2"><label class="field">Číslovanie<input name="quoteNumberingScheme" value={data.quoteDefaults.numberingScheme} /></label><label class="field">Platnosť (dni)<input name="quoteValidityDays" type="number" min="0" value={data.quoteDefaults.validityDays} /></label></div>
+		</section>
+		<section class="card grid gap-3"><h2 class="text-lg font-bold">Aplikácia</h2>
+			<p class="text-sm text-slate-600">Verzia <strong>{data.appVersion}</strong></p>
+			{#if desktop?.checkForUpdates}
+				<button type="button" class="btn-secondary w-full sm:w-auto sm:justify-self-start" onclick={checkForUpdates} disabled={checking}>{checking ? 'Kontrolujem…' : 'Skontrolovať aktualizácie'}</button>
+				{#if updateMessage}<p class="text-xs text-slate-500" aria-live="polite">{updateMessage}</p>{/if}
+			{:else}
+				<p class="muted text-xs">Aktualizácie rieši desktopová aplikácia.</p>
+			{/if}
 		</section>
 		<button class="btn-primary w-full sm:w-auto sm:justify-self-end">Uložiť nastavenia</button>
 	</div>

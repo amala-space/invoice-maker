@@ -16,7 +16,18 @@
 	let loading = $state(false);
 	let saving = $state(false);
 	let message = $state('');
+	/** The panel floats over the fields below, so it must close on Escape or an outside click. */
+	let open = $state(false);
+	let container = $state<HTMLDivElement | null>(null);
 	let requestNumber = 0;
+
+	function closeOnOutsidePointer(event: PointerEvent) {
+		if (open && container && !container.contains(event.target as Node)) open = false;
+	}
+
+	function closeOnEscape(event: KeyboardEvent) {
+		if (event.key === 'Escape' && open) open = false;
+	}
 
 	$effect(() => {
 		const value = query.trim();
@@ -50,6 +61,7 @@
 	function selectLocal(customer: LocalResult) {
 		selected = { ...customer };
 		query = customer.name;
+		open = false;
 	}
 
 	async function selectRegistry(company: RegistryResult) {
@@ -68,6 +80,7 @@
 				}
 			};
 			query = details.name;
+			open = false;
 		} catch (error) {
 			message = error instanceof Error ? error.message : 'Firmu sa nepodarilo načítať.';
 		} finally {
@@ -102,12 +115,22 @@
 		selected = null;
 		query = '';
 		message = '';
+		open = false;
 	}
 </script>
 
-<div class="relative grid gap-2">
+<svelte:window onpointerdown={closeOnOutsidePointer} onkeydown={closeOnEscape} />
+
+<div class="relative grid gap-2" bind:this={container}>
 	<label class="field">Zákazník
-		<input bind:value={query} placeholder="Hľadať názov alebo IČO…" autocomplete="off" disabled={Boolean(selected)} />
+		<input
+			bind:value={query}
+			placeholder="Hľadať názov alebo IČO…"
+			autocomplete="off"
+			disabled={Boolean(selected)}
+			oninput={() => (open = true)}
+			onfocus={() => (open = true)}
+		/>
 	</label>
 	<input type="hidden" name="customerId" value={selected?.source === 'local' ? selected.id : ''} />
 	<input type="hidden" name="customerSnapshot" value={selected?.source === 'registry' ? JSON.stringify(selected.snapshot) : ''} />
@@ -120,7 +143,7 @@
 				<button type="button" class="btn-secondary" onclick={clearSelection}>Zmeniť</button>
 			</div>
 		</div>
-	{:else if query.trim().length >= 2}
+	{:else if open && query.trim().length >= 2}
 		<div class="absolute inset-x-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
 			{#if loading}<p class="p-3 text-sm text-slate-500">Hľadám…</p>{/if}
 			{#if local.length}<p class="px-3 py-2 text-xs font-bold uppercase text-slate-400">Uložení zákazníci</p>{/if}

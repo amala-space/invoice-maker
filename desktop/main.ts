@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { UPDATE_CHECK_CHANNEL } from './preload-runtime.js';
 import { hardenDesktopWindow } from './electron-window.js';
 import { createDesktopHost } from './host.js';
 import { createDesktopMain } from './main-runtime.js';
@@ -59,36 +60,42 @@ const host = createDesktopHost({
 	}
 });
 
+const desktopUpdater = createDesktopUpdater({
+	isPackaged: app.isPackaged,
+	updater: autoUpdater,
+	currentVersion: app.getVersion(),
+	confirmDownload: async () => {
+		const result = await dialog.showMessageBox({
+			type: 'info',
+			title: 'Update available',
+			message: 'A newer version of InvoiceOS is available.',
+			buttons: ['Download update', 'Later'],
+			defaultId: 1,
+			cancelId: 1
+		});
+		return result.response === 0;
+	},
+	confirmRestart: async () => {
+		const result = await dialog.showMessageBox({
+			type: 'info',
+			title: 'Update ready',
+			message: 'The update has downloaded. Restart InvoiceOS to install it now?',
+			buttons: ['Restart now', 'Later'],
+			defaultId: 1,
+			cancelId: 1
+		});
+		return result.response === 0;
+	},
+	reportError: (message) => console.error(`[InvoiceOS updater] ${message}`)
+});
+
+// The renderer's Settings page asks for this; downloading still needs the user's confirmation.
+ipcMain.handle(UPDATE_CHECK_CHANNEL, () => desktopUpdater.checkNow());
+
 const desktopMain = createDesktopMain({
 	app,
 	host,
-	updater: createDesktopUpdater({
-		isPackaged: app.isPackaged,
-		updater: autoUpdater,
-		confirmDownload: async () => {
-			const result = await dialog.showMessageBox({
-				type: 'info',
-				title: 'Update available',
-				message: 'A newer version of InvoiceOS is available.',
-				buttons: ['Download update', 'Later'],
-				defaultId: 1,
-				cancelId: 1
-			});
-			return result.response === 0;
-		},
-		confirmRestart: async () => {
-			const result = await dialog.showMessageBox({
-				type: 'info',
-				title: 'Update ready',
-				message: 'The update has downloaded. Restart InvoiceOS to install it now?',
-				buttons: ['Restart now', 'Later'],
-				defaultId: 1,
-				cancelId: 1
-			});
-			return result.response === 0;
-		},
-		reportError: (message) => console.error(`[InvoiceOS updater] ${message}`)
-	}),
+	updater: desktopUpdater,
 	showStartupError: (title, detail) => dialog.showErrorBox(title, detail)
 });
 
