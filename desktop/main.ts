@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { UPDATE_CHECK_CHANNEL } from './preload-runtime.js';
 import { hardenDesktopWindow } from './electron-window.js';
 import { createDesktopHost } from './host.js';
 import { createDesktopMain } from './main-runtime.js';
+import { createSlovakMenuTemplate } from './menu.js';
 import { createNativePdfBridge, type NativePdfBridge } from './pdf-bridge.js';
 import { generatePdfBridgeToken, reserveLoopbackPort, waitForServer } from './runtime.js';
 import { createDesktopUpdater } from './updater.js';
@@ -67,9 +68,9 @@ const desktopUpdater = createDesktopUpdater({
 	confirmDownload: async () => {
 		const result = await dialog.showMessageBox({
 			type: 'info',
-			title: 'Update available',
-			message: 'A newer version of InvoiceOS is available.',
-			buttons: ['Download update', 'Later'],
+			title: 'Dostupná aktualizácia',
+			message: 'K dispozícii je novšia verzia aplikácie InvoiceOS.',
+			buttons: ['Stiahnuť aktualizáciu', 'Neskôr'],
 			defaultId: 1,
 			cancelId: 1
 		});
@@ -78,9 +79,9 @@ const desktopUpdater = createDesktopUpdater({
 	confirmRestart: async () => {
 		const result = await dialog.showMessageBox({
 			type: 'info',
-			title: 'Update ready',
-			message: 'The update has downloaded. Restart InvoiceOS to install it now?',
-			buttons: ['Restart now', 'Later'],
+			title: 'Aktualizácia je pripravená',
+			message: 'Aktualizácia je stiahnutá. Reštartovať InvoiceOS a nainštalovať ju teraz?',
+			buttons: ['Reštartovať teraz', 'Neskôr'],
 			defaultId: 1,
 			cancelId: 1
 		});
@@ -91,6 +92,36 @@ const desktopUpdater = createDesktopUpdater({
 
 // The renderer's Settings page asks for this; downloading still needs the user's confirmation.
 ipcMain.handle(UPDATE_CHECK_CHANNEL, () => desktopUpdater.checkNow());
+
+Menu.setApplicationMenu(
+	Menu.buildFromTemplate(
+		createSlovakMenuTemplate({
+			checkForUpdates: async () => {
+				const status = await desktopUpdater.checkNow();
+				// An available update is announced by the updater's own download prompt.
+				if (status.state === 'available') return;
+				await dialog.showMessageBox({
+					type: status.state === 'error' ? 'warning' : 'info',
+					title: 'Aktualizácie',
+					message:
+						status.state === 'error'
+							? 'Kontrolu aktualizácií sa nepodarilo dokončiť.'
+							: `Používate najnovšiu verziu (${status.currentVersion}).`,
+					buttons: ['Zavrieť']
+				});
+			},
+			showAbout: async () => {
+				await dialog.showMessageBox({
+					type: 'info',
+					title: 'O aplikácii InvoiceOS',
+					message: `InvoiceOS ${app.getVersion()}`,
+					detail: 'Fakturácia pre slovenských podnikateľov. Všetky údaje zostávajú vo vašom počítači.',
+					buttons: ['Zavrieť']
+				});
+			}
+		}) as Parameters<typeof Menu.buildFromTemplate>[0]
+	)
+);
 
 const desktopMain = createDesktopMain({
 	app,
