@@ -223,11 +223,26 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	return getInvoice(id);
 }
 
-export function deleteInvoice(id: string): void {
+/**
+ * Drafts delete freely. An issued invoice needs `allowIssued`, and is refused while another
+ * record points at it — a credit note or a converted quote would be left dangling.
+ * Deleting frees the number for reuse; storno is the way to void a document and keep it.
+ */
+export function deleteInvoice(id: string, options: { allowIssued?: boolean } = {}): void {
+	const database = getDb();
 	const invoice = getInvoice(id);
 	if (!invoice) return;
-	if (invoice.status !== 'draft') throw new Error('Only a draft invoice can be deleted');
-	getDb().prepare('DELETE FROM invoices WHERE id = ?').run(id);
+	if (invoice.status !== 'draft' && !options.allowIssued) {
+		throw new Error('Only a draft invoice can be deleted');
+	}
+	if (listCorrections(id).length) {
+		throw new Error('An invoice with a corrective invoice cannot be deleted');
+	}
+	const quote = database
+		.prepare('SELECT number FROM quotes WHERE converted_invoice_id = ?')
+		.get(id) as { number: string | null } | undefined;
+	if (quote) throw new Error(`Invoice was created from quote ${quote.number ?? ''}`.trim());
+	database.prepare('DELETE FROM invoices WHERE id = ?').run(id);
 }
 
 /**

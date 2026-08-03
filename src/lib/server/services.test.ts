@@ -51,6 +51,28 @@ describe('IČO lookup', () => {
 		expect(fetcher.mock.calls[0][0].toString()).toContain('api.orsf.sk/v1/companies/31322832');
 	});
 
+	test('maps the flat ORSF payload that the live API returns today', async () => {
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			new Response(JSON.stringify({
+				countryCode: 'SK', ico: '31322832', dic: '2020372640', icdph: 'SK7120001713',
+				name: 'SLOVNAFT, a.s.', legalForm: 'akciová spoločnosť', status: 'aktívna',
+				street: 'Vlčie hrdlo 1', city: 'Bratislava - mestská časť Ružinov', psc: '82107'
+			}))
+		);
+
+		await expect(lookupIco('31322832', fetcher)).resolves.toEqual({
+			ico: '31322832',
+			name: 'SLOVNAFT, a.s.',
+			street: 'Vlčie hrdlo 1',
+			zip: '82107',
+			city: 'Bratislava - mestská časť Ružinov',
+			country: 'SK',
+			legalForm: 'akciová spoločnosť',
+			dic: '2020372640',
+			icDph: 'SK7120001713'
+		});
+	});
+
 	test('rejects malformed IČO before calling the registry', async () => {
 		const fetcher = vi.fn<typeof fetch>();
 		await expect(lookupIco('abc', fetcher)).rejects.toThrow('8 digits');

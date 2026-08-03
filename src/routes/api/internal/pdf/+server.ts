@@ -1,9 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
+import { getInvoice } from '$lib/server/repos/invoices';
 import { getQuote } from '$lib/server/repos/quotes';
 import type { RequestHandler } from './$types';
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-const QUOTE_ID = /^[A-Za-z0-9_-]+$/;
+const DOCUMENT_ID = /^[A-Za-z0-9_-]+$/;
 
 function tokenMatches(value: string | null, expected: string | undefined): boolean {
 	if (!expected || !value) return false;
@@ -20,20 +21,27 @@ function isAuthorized(request: Request, address: string): boolean {
 }
 
 /**
- * Private desktop-only quote validation endpoint. Electron's loopback bridge
+ * Private desktop-only document validation endpoint. Electron's loopback bridge
  * uses it before navigating its hidden renderer; user supplied URLs are never
- * accepted, only an existing issued quote ID maps to its canonical print path.
+ * accepted, only an existing issued quote or invoice ID maps to its print path.
  */
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 	if (!isAuthorized(request, getClientAddress())) return new Response(null, { status: 403 });
 	try {
-		const payload = (await request.json()) as { quoteId?: unknown };
-		if (typeof payload.quoteId !== 'string' || !QUOTE_ID.test(payload.quoteId)) {
-			return new Response(null, { status: 400 });
+		const payload = (await request.json()) as { quoteId?: unknown; invoiceId?: unknown };
+		if (typeof payload.quoteId === 'string' && payload.invoiceId === undefined) {
+			if (!DOCUMENT_ID.test(payload.quoteId)) return new Response(null, { status: 400 });
+			const quote = getQuote(payload.quoteId);
+			if (!quote || quote.status === 'draft' || !quote.number) return new Response(null, { status: 404 });
+			return Response.json({ printPath: `/quotes/${quote.id}/print` }, { headers: { 'cache-control': 'no-store' } });
 		}
-		const quote = getQuote(payload.quoteId);
-		if (!quote || quote.status === 'draft' || !quote.number) return new Response(null, { status: 404 });
-		return Response.json({ printPath: `/quotes/${quote.id}/print` }, { headers: { 'cache-control': 'no-store' } });
+		if (typeof payload.invoiceId === 'string' && payload.quoteId === undefined) {
+			if (!DOCUMENT_ID.test(payload.invoiceId)) return new Response(null, { status: 400 });
+			const invoice = getInvoice(payload.invoiceId);
+			if (!invoice || invoice.status === 'draft' || !invoice.number) return new Response(null, { status: 404 });
+			return Response.json({ printPath: `/invoices/${invoice.id}/print` }, { headers: { 'cache-control': 'no-store' } });
+		}
+		return new Response(null, { status: 400 });
 	} catch {
 		return new Response(null, { status: 400 });
 	}

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	createNativePdfBridge,
 	DESKTOP_PDF_OPTIONS,
+	documentPrintUrl,
 	quotePrintUrl
 } from './pdf-bridge';
 
@@ -29,7 +30,85 @@ describe('quotePrintUrl', () => {
 	});
 });
 
+describe('documentPrintUrl', () => {
+	it('maps each document kind to its own canonical print route', () => {
+		expect(documentPrintUrl('http://127.0.0.1:4567', 'invoice', 'invoice-123')).toBe(
+			'http://127.0.0.1:4567/invoices/invoice-123/print'
+		);
+		expect(documentPrintUrl('http://127.0.0.1:4567', 'quote', 'quote-123')).toBe(
+			'http://127.0.0.1:4567/quotes/quote-123/print'
+		);
+		expect(() => documentPrintUrl('http://127.0.0.1:4567', 'invoice', '../settings')).toThrow('invoice id');
+	});
+});
+
 describe('native PDF bridge', () => {
+	it('renders an internally verified invoice in the hidden window', async () => {
+		const printToPDF = vi.fn().mockResolvedValue(Buffer.from('%PDF-invoice'));
+		let finishLoad: (() => void) | undefined;
+		const loadURL = vi.fn().mockResolvedValue(undefined);
+		const createWindow = vi.fn(() => ({
+			loadURL,
+			isDestroyed: () => false,
+			destroy: vi.fn(),
+			webContents: {
+				on: vi.fn(),
+				once: vi.fn((_event: string, listener: () => void) => {
+					finishLoad = listener;
+				}),
+				setWindowOpenHandler: vi.fn(),
+				printToPDF
+			}
+		}));
+		const fetch = vi.fn().mockResolvedValue(
+			new Response(JSON.stringify({ printPath: '/invoices/invoice-123/print' }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		);
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567',
+			token: 'private-token',
+			fetch,
+			createWindow
+		});
+
+		const rendering = bridge.handle(new Request('http://127.0.0.1:8765/quote', {
+			method: 'POST',
+			headers: { authorization: 'Bearer private-token', 'content-type': 'application/json' },
+			body: JSON.stringify({ invoiceId: 'invoice-123' })
+		}), '127.0.0.1');
+		await vi.waitFor(() => expect(loadURL).toHaveBeenCalledOnce());
+		finishLoad?.();
+		const response = await rendering;
+
+		expect(response.status).toBe(200);
+		expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.from('%PDF-invoice'));
+		expect(fetch.mock.calls[0][1]).toMatchObject({ body: JSON.stringify({ invoiceId: 'invoice-123' }) });
+		expect(loadURL).toHaveBeenCalledWith('http://127.0.0.1:4567/invoices/invoice-123/print');
+	});
+
+	it('rejects payloads that name no document or both at once', async () => {
+		const createWindow = vi.fn();
+		const bridge = createNativePdfBridge({
+			origin: 'http://127.0.0.1:4567',
+			token: 'private-token',
+			fetch: vi.fn(),
+			createWindow
+		});
+		const send = (body: unknown) =>
+			bridge.handle(new Request('http://127.0.0.1:8765/quote', {
+				method: 'POST',
+				headers: { authorization: 'Bearer private-token', 'content-type': 'application/json' },
+				body: JSON.stringify(body)
+			}), '127.0.0.1');
+
+		expect((await send({})).status).toBe(400);
+		expect((await send({ quoteId: 'quote-123', invoiceId: 'invoice-123' })).status).toBe(400);
+		expect((await send({ invoiceId: '../settings' })).status).toBe(400);
+		expect(createWindow).not.toHaveBeenCalled();
+	});
+
 	it('renders an internally verified quote in a hidden hardened Electron window', async () => {
 		const printToPDF = vi.fn().mockResolvedValue(Buffer.from('%PDF-native'));
 		let finishLoad: (() => void) | undefined;

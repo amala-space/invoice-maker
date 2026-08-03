@@ -37,19 +37,36 @@ export function quotePdfProvider(environment: PdfEnvironment = process.env): 'de
 	return desktopBridgeConfiguration(environment) ? 'desktop' : 'puppeteer';
 }
 
-export async function generateInvoicePdf(input: {
-	id: string;
-	number: string;
-	origin: string;
-}): Promise<Buffer> {
-	const outputPath = invoicePdfPath(input.number);
+/** Same choice for invoices — the packaged desktop app ships no Chromium for Puppeteer. */
+export const invoicePdfProvider = quotePdfProvider;
+
+interface PdfDependencies {
+	environment?: PdfEnvironment;
+	fetch?: typeof globalThis.fetch;
+}
+
+async function renderWithDesktopBridge(
+	configuration: { url: string; token: string },
+	body: Record<string, string>,
+	fetcher: typeof globalThis.fetch
+): Promise<Buffer> {
+	const response = await fetcher(`${configuration.url}/quote`, {
+		method: 'POST',
+		headers: {
+			authorization: `Bearer ${configuration.token}`,
+			'content-type': 'application/json'
+		},
+		body: JSON.stringify(body)
+	});
+	if (!response.ok) throw new Error(`Desktop PDF bridge returned ${response.status}`);
+	return Buffer.from(await response.arrayBuffer());
+}
+
+async function renderWithPuppeteer(printUrl: string, outputPath: string): Promise<Buffer> {
 	const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
 	try {
 		const page = await browser.newPage();
-		await page.goto(`${input.origin}/invoices/${encodeURIComponent(input.id)}/print`, {
-			waitUntil: 'networkidle0',
-			timeout: 30_000
-		});
+		await page.goto(printUrl, { waitUntil: 'networkidle0', timeout: 30_000 });
 		await page.emulateMediaType('print');
 		await page.pdf({
 			path: outputPath,
@@ -63,43 +80,38 @@ export async function generateInvoicePdf(input: {
 	}
 }
 
+export async function generateInvoicePdf(
+	input: { id: string; number: string; origin: string },
+	dependencies: PdfDependencies = {}
+): Promise<Buffer> {
+	const outputPath = invoicePdfPath(input.number);
+	const configuration = desktopBridgeConfiguration(dependencies.environment ?? process.env);
+	if (configuration) {
+		const pdf = await renderWithDesktopBridge(
+			configuration,
+			{ invoiceId: input.id },
+			dependencies.fetch ?? globalThis.fetch
+		);
+		fs.writeFileSync(outputPath, pdf);
+		return pdf;
+	}
+	return renderWithPuppeteer(`${input.origin}/invoices/${encodeURIComponent(input.id)}/print`, outputPath);
+}
+
 export async function generateQuotePdf(
 	input: { id: string; number: string; origin: string },
-	dependencies: { environment?: PdfEnvironment; fetch?: typeof globalThis.fetch } = {}
+	dependencies: PdfDependencies = {}
 ): Promise<Buffer> {
 	const outputPath = quotePdfPath(input.number);
 	const configuration = desktopBridgeConfiguration(dependencies.environment ?? process.env);
 	if (configuration) {
-		const response = await (dependencies.fetch ?? globalThis.fetch)(`${configuration.url}/quote`, {
-			method: 'POST',
-			headers: {
-				authorization: `Bearer ${configuration.token}`,
-				'content-type': 'application/json'
-			},
-			body: JSON.stringify({ quoteId: input.id })
-		});
-		if (!response.ok) throw new Error(`Desktop PDF bridge returned ${response.status}`);
-		const pdf = Buffer.from(await response.arrayBuffer());
+		const pdf = await renderWithDesktopBridge(
+			configuration,
+			{ quoteId: input.id },
+			dependencies.fetch ?? globalThis.fetch
+		);
 		fs.writeFileSync(outputPath, pdf);
 		return pdf;
 	}
-
-	const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
-	try {
-		const page = await browser.newPage();
-		await page.goto(`${input.origin}/quotes/${encodeURIComponent(input.id)}/print`, {
-			waitUntil: 'networkidle0',
-			timeout: 30_000
-		});
-		await page.emulateMediaType('print');
-		await page.pdf({
-			path: outputPath,
-			format: 'A4',
-			printBackground: true,
-			margin: { top: '0', right: '0', bottom: '0', left: '0' }
-		});
-		return fs.readFileSync(outputPath);
-	} finally {
-		await browser.close();
-	}
+	return renderWithPuppeteer(`${input.origin}/quotes/${encodeURIComponent(input.id)}/print`, outputPath);
 }

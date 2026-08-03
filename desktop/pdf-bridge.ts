@@ -10,7 +10,11 @@ export const DESKTOP_PDF_OPTIONS = {
 } as const;
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-const QUOTE_ID = /^[A-Za-z0-9_-]+$/;
+const DOCUMENT_ID = /^[A-Za-z0-9_-]+$/;
+const QUOTE_ID = DOCUMENT_ID;
+/** The only two print routes the hidden renderer may ever be pointed at. */
+const DOCUMENT_ROUTES = { quote: 'quotes', invoice: 'invoices' } as const;
+type DocumentKind = keyof typeof DOCUMENT_ROUTES;
 const MAX_REQUEST_BODY_BYTES = 1_024;
 const DEFAULT_OPERATION_TIMEOUT_MS = 30_000;
 
@@ -83,11 +87,16 @@ function isLoopbackPeer(remoteAddress: string | undefined): boolean {
 	return Boolean(remoteAddress && LOOPBACK_ADDRESSES.has(remoteAddress));
 }
 
-/** Constructs the only print navigation permitted to the hidden PDF renderer. */
-export function quotePrintUrl(origin: string, quoteId: string): string {
+/** Constructs the only print navigations permitted to the hidden PDF renderer. */
+export function documentPrintUrl(origin: string, kind: DocumentKind, documentId: string): string {
 	if (!isLoopbackOrigin(origin)) throw new Error('PDF bridge origin must be loopback');
-	if (!QUOTE_ID.test(quoteId)) throw new Error('Invalid quote id');
-	return new URL(`/quotes/${encodeURIComponent(quoteId)}/print`, origin).toString();
+	if (!DOCUMENT_ROUTES[kind]) throw new Error('Invalid document kind');
+	if (!DOCUMENT_ID.test(documentId)) throw new Error(`Invalid ${kind} id`);
+	return new URL(`/${DOCUMENT_ROUTES[kind]}/${encodeURIComponent(documentId)}/print`, origin).toString();
+}
+
+export function quotePrintUrl(origin: string, quoteId: string): string {
+	return documentPrintUrl(origin, 'quote', quoteId);
 }
 
 function hiddenWindowOptions() {
@@ -224,7 +233,7 @@ export function createNativePdfBridge(dependencies: NativePdfBridgeDependencies)
 		return new Response(null, { status: error instanceof BridgeTimeoutError ? 504 : 502 });
 	}
 
-	async function renderQuote(quoteId: string): Promise<Response> {
+	async function renderDocument(kind: DocumentKind, documentId: string): Promise<Response> {
 		try {
 			const controller = new AbortController();
 			const validation = await withTimeout(
@@ -234,21 +243,21 @@ export function createNativePdfBridge(dependencies: NativePdfBridgeDependencies)
 						authorization: `Bearer ${dependencies.token}`,
 						'content-type': 'application/json'
 					},
-					body: JSON.stringify({ quoteId }),
+					body: JSON.stringify(kind === 'quote' ? { quoteId: documentId } : { invoiceId: documentId }),
 					signal: controller.signal
 				})),
 				timeoutMs,
-				'validating a quote PDF',
+				`validating a ${kind} PDF`,
 				() => controller.abort()
 			);
 			if (!validation.ok) return new Response(null, { status: validation.status >= 500 ? 502 : 403 });
 			const { printPath } = (await withTimeout(
 				validation.json() as Promise<{ printPath?: unknown }>,
 				timeoutMs,
-				'reading quote PDF validation',
+				`reading ${kind} PDF validation`,
 				() => controller.abort()
 			)) as { printPath?: unknown };
-			const expectedUrl = quotePrintUrl(dependencies.origin, quoteId);
+			const expectedUrl = documentPrintUrl(dependencies.origin, kind, documentId);
 			if (typeof printPath !== 'string' || new URL(printPath, dependencies.origin).toString() !== expectedUrl) {
 				return new Response(null, { status: 502 });
 			}
@@ -258,12 +267,12 @@ export function createNativePdfBridge(dependencies: NativePdfBridgeDependencies)
 					const hiddenWindow = getWindow();
 					const loaded = new Promise<void>((resolve) => hiddenWindow.webContents.once('did-finish-load', resolve));
 					activePrintUrl = expectedUrl;
-					await withTimeout(hiddenWindow.loadURL(expectedUrl), timeoutMs, 'loading a quote PDF');
-					await withTimeout(loaded, timeoutMs, 'waiting for a quote PDF page');
+					await withTimeout(hiddenWindow.loadURL(expectedUrl), timeoutMs, `loading a ${kind} PDF`);
+					await withTimeout(loaded, timeoutMs, `waiting for a ${kind} PDF page`);
 					const pdf = await withTimeout(
 						hiddenWindow.webContents.printToPDF(DESKTOP_PDF_OPTIONS),
 						timeoutMs,
-						'printing a quote PDF'
+						`printing a ${kind} PDF`
 					);
 					return new Response(new Uint8Array(pdf), {
 						status: 200,
@@ -283,16 +292,23 @@ export function createNativePdfBridge(dependencies: NativePdfBridgeDependencies)
 			return new Response(null, { status: 403 });
 		}
 		if (request.method !== 'POST') return new Response(null, { status: 405 });
-		let payload: { quoteId?: unknown };
+		let payload: { quoteId?: unknown; invoiceId?: unknown };
 		try {
-			payload = (await request.json()) as { quoteId?: unknown };
+			payload = (await request.json()) as { quoteId?: unknown; invoiceId?: unknown };
 		} catch {
 			return new Response(null, { status: 400 });
 		}
-		if (typeof payload.quoteId !== 'string' || !QUOTE_ID.test(payload.quoteId)) {
-			return new Response(null, { status: 400 });
-		}
-		return renderQuote(payload.quoteId);
+		// Exactly one document id, matching the id shape the app generates.
+		const kind: DocumentKind | undefined =
+			typeof payload.quoteId === 'string' && payload.invoiceId === undefined
+				? 'quote'
+				: typeof payload.invoiceId === 'string' && payload.quoteId === undefined
+					? 'invoice'
+					: undefined;
+		if (!kind) return new Response(null, { status: 400 });
+		const documentId = (kind === 'quote' ? payload.quoteId : payload.invoiceId) as string;
+		if (!DOCUMENT_ID.test(documentId)) return new Response(null, { status: 400 });
+		return renderDocument(kind, documentId);
 	}
 
 	async function start(): Promise<string> {

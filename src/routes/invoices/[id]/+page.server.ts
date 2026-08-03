@@ -63,7 +63,23 @@ export const actions: Actions = {
 		redirect(303, `/invoices/${corrective.id}/edit`);
 	},
 	delete: ({ params }) => {
-		deleteInvoice(params.id);
+		try {
+			// The UI only offers this behind an explicit confirmation, drafts included.
+			deleteInvoice(params.id, { allowIssued: true });
+		} catch (cause) {
+			const reason = (cause as Error).message;
+			if (reason.includes('corrective')) {
+				return fail(400, {
+					message: 'Faktúru s opravnou faktúrou nie je možné zmazať. Najprv zmažte opravnú faktúru.'
+				});
+			}
+			if (reason.startsWith('Invoice was created from quote')) {
+				return fail(400, {
+					message: `Faktúra vznikla z cenovej ponuky ${reason.replace('Invoice was created from quote', '').trim()}. Zmazať ju možno až po zmazaní ponuky.`
+				});
+			}
+			return fail(400, { message: 'Faktúru sa nepodarilo zmazať.' });
+		}
 		redirect(303, '/invoices');
 	}
 };

@@ -255,6 +255,31 @@ describe('database and repositories', () => {
 		expect(cancelInvoice(draft.id, 'znova')?.cancelReason).toBe('vystavené omylom');
 	});
 
+	test('deletes an issued invoice only when explicitly allowed and nothing references it', () => {
+		const customer = createCustomer(customerInput);
+		const base = {
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat' as const, note: '',
+			items: [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 0, discountPct: 0 }]
+		};
+
+		const plain = createInvoice(base);
+		issueInvoice(plain.id);
+		addPayment(plain.id, { amountCents: 1_000, date: '2026-07-06', note: '' });
+		expect(() => deleteInvoice(plain.id)).toThrow('draft');
+		deleteInvoice(plain.id, { allowIssued: true });
+		expect(getInvoice(plain.id)).toBeNull();
+		// Deleting frees the number again — storno is what keeps it reserved.
+		const reissued = createInvoice(base);
+		expect(issueInvoice(reissued.id)?.number).toBe('20260001');
+
+		const corrected = createInvoice(base);
+		issueInvoice(corrected.id);
+		createCorrectiveInvoice(corrected.id, '2026-08-02');
+		expect(() => deleteInvoice(corrected.id, { allowIssued: true })).toThrow('corrective');
+		expect(getInvoice(corrected.id)).not.toBeNull();
+	});
+
 	test('a corrective invoice mirrors the original with negative amounts', () => {
 		const customer = createCustomer(customerInput);
 		const draft = createInvoice({

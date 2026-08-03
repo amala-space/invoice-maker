@@ -88,23 +88,31 @@ export async function lookupIco(ico: string, fetcher: typeof fetch = fetch): Pro
 	if (!/^\d{8}$/.test(normalized)) throw new Error('IČO must contain exactly 8 digits');
 
 	try {
+		// ORSF reports the address flat on the company; older payloads nested it under `address`.
 		const company = await getJson<{
 			name?: string;
 			dic?: string | null;
 			icDph?: string | null;
+			icdph?: string | null;
 			legalForm?: string | null;
+			street?: string | null;
+			psc?: string | null;
+			postalCode?: string | null;
+			city?: string | null;
+			countryCode?: string | null;
 			address?: { street?: string; postalCode?: string; psc?: string; city?: string; country?: string };
 		}>(`${ORSF_BASE}/companies/${normalized}`, fetcher);
+		const address = company.address ?? {};
 		return {
 			ico: normalized,
 			name: company.name ?? '',
-			street: company.address?.street ?? '',
-			zip: company.address?.postalCode ?? company.address?.psc ?? '',
-			city: company.address?.city ?? '',
-			country: company.address?.country ?? 'SK',
+			street: company.street ?? address.street ?? '',
+			zip: company.psc ?? company.postalCode ?? address.postalCode ?? address.psc ?? '',
+			city: company.city ?? address.city ?? '',
+			country: company.countryCode ?? address.country ?? 'SK',
 			legalForm: company.legalForm ?? '',
 			dic: company.dic ?? '',
-			icDph: company.icDph ?? ''
+			icDph: company.icDph ?? company.icdph ?? ''
 		};
 	} catch {
 		// ORSF is a convenient beta aggregator; retain the official RPO as a fallback.
