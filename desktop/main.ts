@@ -60,6 +60,8 @@ const host = createDesktopHost({
 		const origin = host.getOrigin();
 		if (!origin) throw new Error('Desktop window was requested before a local server origin existed');
 		mainWindow = window;
+		// The hidden PDF window outlives this one, so 'window-all-closed' alone would never fire.
+		window.on('closed', () => app.quit());
 		hardenDesktopWindow(window, origin, (url) => shell.openExternal(url));
 		return window;
 	},

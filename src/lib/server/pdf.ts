@@ -66,7 +66,8 @@ async function renderWithPuppeteer(printUrl: string, outputPath: string): Promis
 	const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
 	try {
 		const page = await browser.newPage();
-		await page.goto(printUrl, { waitUntil: 'networkidle0', timeout: 30_000 });
+		// The sheet is server-rendered with an inline QR; waiting for network idle only adds a second.
+		await page.goto(printUrl, { waitUntil: 'load', timeout: 30_000 });
 		await page.emulateMediaType('print');
 		await page.pdf({
 			path: outputPath,
