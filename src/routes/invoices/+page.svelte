@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { formatDate } from '$lib/domain/dates';
+	import { isOverdue } from '$lib/domain/invoice-status';
 	let { data } = $props();
 	let filter = $state('all');
-	const today = new Date().toISOString().slice(0, 10);
 	const visible = $derived(data.invoices.filter((invoice) => filter === 'all' || status(invoice) === filter));
-	function status(invoice: (typeof data.invoices)[number]) { if (invoice.status === 'issued' && invoice.dueDate < today) return 'overdue'; return invoice.status; }
+	function status(invoice: (typeof data.invoices)[number]) { if (isOverdue(invoice, data.today)) return 'overdue'; return invoice.status; }
 	function label(value: string) { return ({ draft: 'Koncept', issued: 'Vystavená', paid: 'Uhradená', overdue: 'Po splatnosti', cancelled: 'Stornovaná' } as Record<string,string>)[value]; }
 	function badge(value: string) {
 		if (value === 'cancelled') return 'bg-slate-200 text-slate-700 line-through';
@@ -12,7 +13,7 @@
 		if (value === 'overdue') return 'bg-rose-100 text-rose-700';
 		return value === 'draft' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-700';
 	}
-	function money(cents: number, currency: string) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency }).format(cents / 100); }
+	function money(cents: number, currency: string) { return formatCents(cents, currency); }
 </script>
 <div class="mb-6 flex items-start justify-between gap-4"><div><h1 class="page-title">Faktúry</h1><p class="muted mt-1">Všetky koncepty, vystavené a uhradené doklady.</p></div><a class="btn-primary" href="/invoices/new">+ Nová</a></div>
 <div class="mb-4 flex gap-2 overflow-x-auto pb-1">{#each [['all','Všetky'],['draft','Koncepty'],['issued','Vystavené'],['overdue','Po splatnosti'],['paid','Uhradené'],['cancelled','Stornované']] as choice}<button onclick={() => filter = choice[0]} class={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter === choice[0] ? 'bg-indigo-600 text-white' : 'border border-slate-300 bg-white text-slate-600'}`}>{choice[1]}</button>{/each}</div>

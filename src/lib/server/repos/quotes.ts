@@ -1,8 +1,7 @@
-import { calcTotals } from '$lib/domain/invoice-calc';
+import { calcTotals, storedTotals } from '$lib/domain/invoice-calc';
 import { nextInvoiceNumber } from '$lib/domain/numbering';
 import type {
 	CustomerDetails,
-	InvoiceTotals,
 	LineItem,
 	Quote,
 	QuoteStatus,
@@ -62,12 +61,7 @@ function toQuote(row: QuoteRow): Quote {
 		vatMode: row.vat_mode,
 		items: parseJson(row.items, []),
 		note: row.note,
-		totals: parseJson<InvoiceTotals>(row.totals, {
-			subtotalCents: 0,
-			vatCents: 0,
-			totalCents: 0,
-			recap: []
-		}),
+		totals: storedTotals(row.totals, parseJson<LineItem[]>(row.items, []), row.vat_mode),
 		convertedInvoiceId: row.converted_invoice_id,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at
@@ -162,7 +156,7 @@ export function issueQuote(id: string): Quote | null {
 		const customer = quote.customerId ? getCustomer(quote.customerId) : quote.customerSnapshot;
 		if (!customer) throw new Error('Customer not found');
 		const year = Number(quote.issueDate.slice(0, 4));
-		if (!Number.isInteger(year)) throw new Error('Issue date is required');
+		if (!Number.isInteger(year) || year < 2000) throw new Error('Issue date is required');
 		const existing = database
 			.prepare('SELECT number FROM quotes WHERE number IS NOT NULL')
 			.all()
@@ -207,7 +201,9 @@ export function convertQuoteToInvoice(id: string) {
 	return database.transaction(() => {
 		const quote = getQuote(id);
 		if (!quote) throw new Error('Quote not found');
-		if (quote.status !== 'issued') throw new Error('Only an issued quote can be converted');
+		if (quote.status !== 'issued' && quote.status !== 'accepted') {
+			throw new Error('Only an issued or accepted quote can be converted');
+		}
 		if (quote.convertedInvoiceId) throw new Error('Quote already converted');
 		const today = todayISO();
 		const defaults = getInvoiceDefaults();

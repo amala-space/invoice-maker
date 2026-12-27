@@ -87,7 +87,7 @@ export function reserveLoopbackPort(): Promise<number> {
 export async function waitForServer(
 	origin: string,
 	{
-		timeoutMs = 10_000,
+		timeoutMs = 60_000,
 		intervalMs = 100,
 		fetch = (url) => globalThis.fetch(url),
 		sleep = (milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)),

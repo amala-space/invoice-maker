@@ -10,13 +10,18 @@ export function dataDir(): string {
 }
 
 export function getDb(): Database.Database {
-	if (db) return db;
+	if (db) {
+		backupDaily(db);
+		return db;
+	}
 	const dir = dataDir();
 	fs.mkdirSync(dir, { recursive: true });
 	db = new Database(path.join(dir, 'invoiceos.db'));
 	db.pragma('journal_mode = WAL');
 	db.pragma('foreign_keys = ON');
+	backupBeforeMigration(db);
 	migrate(db);
+	backupDaily(db);
 	return db;
 }
 
@@ -24,6 +29,7 @@ export function getDb(): Database.Database {
 export function closeDb(): void {
 	db?.close();
 	db = null;
+	lastBackupDay = '';
 }
 
 const MIGRATIONS: string[] = [
@@ -152,8 +158,53 @@ const MIGRATIONS: string[] = [
 	);
 	CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes(status);
 	CREATE INDEX IF NOT EXISTS idx_quotes_converted_invoice ON quotes(converted_invoice_id);
+	`,
+	`
+	ALTER TABLE invoices ADD COLUMN show_register INTEGER NOT NULL DEFAULT 1;
 	`
 ];
+
+const KEPT_DAILY_BACKUPS = 30;
+let lastBackupDay = '';
+
+function backupDir(): string {
+	return path.join(dataDir(), 'backups');
+}
+
+/** Consistent single-file copy of the live database, including changes still in the WAL. */
+export function backupTo(database: Database.Database, target: string): void {
+	fs.mkdirSync(path.dirname(target), { recursive: true });
+	const partial = `${target}.partial`;
+	fs.rmSync(partial, { force: true });
+	database.prepare('VACUUM INTO ?').run(partial);
+	fs.renameSync(partial, target);
+}
+
+/** An upgrade must not touch the only copy of someone's accounting, so a failure here stops it. */
+function backupBeforeMigration(database: Database.Database): void {
+	const version = database.pragma('user_version', { simple: true }) as number;
+	if (version === 0 || version >= MIGRATIONS.length) return;
+	const stamp = nowISO().replace(/[:.]/g, '-');
+	backupTo(database, path.join(backupDir(), `pred-aktualizaciou-v${version}-${stamp}.db`));
+}
+
+/** One backup per day of use, newest 30 kept. A failed backup is logged and never blocks work. */
+function backupDaily(database: Database.Database): void {
+	const today = todayISO();
+	if (lastBackupDay === today || database.inTransaction) return;
+	lastBackupDay = today;
+	try {
+		const target = path.join(backupDir(), `invoiceos-${today}.db`);
+		if (!fs.existsSync(target)) backupTo(database, target);
+		const daily = fs
+			.readdirSync(backupDir())
+			.filter((name) => /^invoiceos-\d{4}-\d{2}-\d{2}\.db$/.test(name))
+			.sort();
+		for (const name of daily.slice(0, -KEPT_DAILY_BACKUPS)) fs.rmSync(path.join(backupDir(), name));
+	} catch (error) {
+		console.error('Daily backup failed', error);
+	}
+}
 
 function migrate(database: Database.Database): void {
 	const version = database.pragma('user_version', { simple: true }) as number;
@@ -165,8 +216,11 @@ function migrate(database: Database.Database): void {
 	}
 }
 
-export function todayISO(): string {
-	return new Date().toISOString().slice(0, 10);
+/** Calendar day on the user's clock. UTC would date an invoice yesterday shortly after midnight. */
+export function todayISO(now = new Date()): string {
+	const month = String(now.getMonth() + 1).padStart(2, '0');
+	const day = String(now.getDate()).padStart(2, '0');
+	return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function nowISO(): string {

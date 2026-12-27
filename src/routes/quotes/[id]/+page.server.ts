@@ -7,6 +7,7 @@ import {
 	issueQuote,
 	setQuoteStatus
 } from '$lib/server/repos/quotes';
+import { supplierProblem } from '$lib/server/repos/settings';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params }) => {
@@ -17,6 +18,10 @@ export const load: PageServerLoad = ({ params }) => {
 
 export const actions: Actions = {
 	issue: ({ params }) => {
+		const quote = getQuote(params.id);
+		if (!quote) error(404, 'Cenová ponuka neexistuje');
+		const missing = supplierProblem(quote.vatMode);
+		if (missing) return fail(400, { message: missing });
 		issueQuote(params.id);
 		return { success: true };
 	},

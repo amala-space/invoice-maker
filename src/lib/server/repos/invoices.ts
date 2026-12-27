@@ -1,6 +1,6 @@
-import { calcTotals } from '$lib/domain/invoice-calc';
+import { calcTotals, storedTotals } from '$lib/domain/invoice-calc';
 import { nextInvoiceNumber, parseSequenceStart, variableSymbolFrom } from '$lib/domain/numbering';
-import type { CustomerDetails, Invoice, InvoiceTotals, LineItem, VatMode } from '$lib/domain/types';
+import type { CustomerDetails, Invoice, LineItem, Payment, VatMode } from '$lib/domain/types';
 import { nanoid } from 'nanoid';
 import { getDb, nowISO } from '../db';
 import { getCustomer } from './customers';
@@ -22,6 +22,7 @@ interface InvoiceRow {
 	note: string;
 	bilingual: number;
 	show_payment_qr: number;
+	show_register: number;
 	variable_symbol: string;
 	totals: string;
 	paid_cents: number;
@@ -46,6 +47,8 @@ export interface InvoiceInput {
 	bilingual?: boolean;
 	/** PAY by square QR is printed unless explicitly turned off */
 	showPaymentQr?: boolean;
+	/** The supplier's register / zápis text is printed unless explicitly turned off */
+	showRegister?: boolean;
 	/** Set to make this invoice an opravná faktúra correcting another one. */
 	correctsInvoiceId?: string | null;
 }
@@ -55,6 +58,7 @@ function parseJson<T>(value: string | null, fallback: T): T {
 }
 
 function toInvoice(row: InvoiceRow): Invoice {
+	const items = parseJson<LineItem[]>(row.items, []);
 	return {
 		id: row.id,
 		number: row.number,
@@ -67,17 +71,17 @@ function toInvoice(row: InvoiceRow): Invoice {
 		dueDate: row.due_date,
 		deliveryDate: row.delivery_date,
 		vatMode: row.vat_mode,
-		items: parseJson(row.items, []),
+		items,
 		note: row.note,
 		bilingual: row.bilingual === 1,
 		showPaymentQr: row.show_payment_qr === 1,
+		showRegister: row.show_register === 1,
 		variableSymbol: row.variable_symbol,
-		totals: parseJson<InvoiceTotals>(row.totals, {
-			subtotalCents: 0,
-			vatCents: 0,
-			totalCents: 0,
-			recap: []
-		}),
+		// Totals are frozen when issued; a draft has none stored yet.
+		totals:
+			row.status === 'draft'
+				? calcTotals(items, row.vat_mode)
+				: storedTotals(row.totals, items, row.vat_mode),
 		paidCents: row.paid_cents,
 		correctsInvoiceId: row.corrects_invoice_id,
 		cancelledAt: row.cancelled_at,
@@ -97,8 +101,8 @@ export function createInvoice(input: InvoiceInput): Invoice {
 	getDb()
 		.prepare(
 			`INSERT INTO invoices
-			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, bilingual, show_payment_qr, corrects_invoice_id, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, bilingual, show_payment_qr, show_register, corrects_invoice_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
@@ -113,6 +117,7 @@ export function createInvoice(input: InvoiceInput): Invoice {
 			input.note,
 			input.bilingual ? 1 : 0,
 			input.showPaymentQr === false ? 0 : 1,
+			input.showRegister === false ? 0 : 1,
 			input.correctsInvoiceId ?? null,
 			now,
 			now
@@ -139,9 +144,13 @@ export interface DashboardStats {
 	revenueYearCents: number;
 	recentInvoices: Invoice[];
 	topCustomers: Array<{ name: string; totalCents: number; invoiceCount: number }>;
+	currency: string;
+	/** Some issued invoices use another currency and are left out of the sums. */
+	hasOtherCurrencies: boolean;
 }
 
-export function getDashboardStats(today: string): DashboardStats {
+/** Amounts cover one currency only; adding EUR to CZK would produce a meaningless sum. */
+export function getDashboardStats(today: string, currency = 'EUR'): DashboardStats {
 	const database = getDb();
 	const amounts = database
 		.prepare(
@@ -159,9 +168,9 @@ export function getDashboardStats(today: string): DashboardStats {
 				 corrects_invoice_id IS NOT NULL is_credit,
 				 json_extract(totals, '$.totalCents') total,
 				 json_extract(totals, '$.totalCents') - paid_cents owed
-				 FROM invoices)`
+				 FROM invoices WHERE currency = ?)`
 		)
-		.get(today, today, today, today) as {
+		.get(today, today, today, today, currency) as {
 		unpaid_cents: number;
 		overdue_cents: number;
 		overdue_count: number;
@@ -175,10 +184,10 @@ export function getDashboardStats(today: string): DashboardStats {
 		.prepare(
 			`SELECT COALESCE(json_extract(customer_snapshot, '$.name'), 'Neznámy zákazník') name,
 			 SUM(json_extract(totals, '$.totalCents')) total_cents, COUNT(*) invoice_count
-			 FROM invoices WHERE status NOT IN ('draft', 'cancelled')
+			 FROM invoices WHERE status NOT IN ('draft', 'cancelled') AND currency = ?
 			 GROUP BY name ORDER BY total_cents DESC LIMIT 5`
 		)
-		.all()
+		.all(currency)
 		.map((row) => {
 			const value = row as { name: string; total_cents: number; invoice_count: number };
 			return { name: value.name, totalCents: value.total_cents, invoiceCount: value.invoice_count };
@@ -190,7 +199,13 @@ export function getDashboardStats(today: string): DashboardStats {
 		revenueMonthCents: amounts.revenue_month_cents,
 		revenueYearCents: amounts.revenue_year_cents,
 		recentInvoices,
-		topCustomers
+		topCustomers,
+		currency,
+		hasOtherCurrencies: Boolean(
+			database
+				.prepare(`SELECT 1 FROM invoices WHERE status NOT IN ('draft', 'cancelled') AND currency <> ? LIMIT 1`)
+				.get(currency)
+		)
 	};
 }
 
@@ -203,7 +218,7 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	getDb()
 		.prepare(
 			`UPDATE invoices SET customer_id = ?, customer_snapshot = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
-			 vat_mode = ?, items = ?, note = ?, bilingual = ?, show_payment_qr = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
+			 vat_mode = ?, items = ?, note = ?, bilingual = ?, show_payment_qr = ?, show_register = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
 		)
 		.run(
 			input.customerId,
@@ -217,6 +232,7 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 			input.note,
 			input.bilingual ? 1 : 0,
 			input.showPaymentQr === false ? 0 : 1,
+			input.showRegister === false ? 0 : 1,
 			nowISO(),
 			id
 		);
@@ -287,6 +303,7 @@ export function createCorrectiveInvoice(originalId: string, today: string): Invo
 		note: `Opravná faktúra k faktúre ${original.number}.`,
 		bilingual: original.bilingual,
 		showPaymentQr: false,
+		showRegister: original.showRegister,
 		correctsInvoiceId: original.id
 	});
 }
@@ -328,7 +345,7 @@ export function issueInvoice(id: string, customNumber?: string): Invoice | null 
 		const customer = invoice.customerId ? getCustomer(invoice.customerId) : invoice.customerSnapshot;
 		if (!customer) throw new Error('Customer not found');
 		const year = Number(invoice.issueDate.slice(0, 4));
-		if (!Number.isInteger(year)) throw new Error('Issue date is required');
+		if (!Number.isInteger(year) || year < 2000) throw new Error('Issue date is required');
 		const defaults = getInvoiceDefaults();
 		const scheme = defaults.numberingScheme;
 		const existing = database
@@ -374,18 +391,42 @@ export function addPayment(
 		database
 			.prepare('INSERT INTO payments (id, invoice_id, amount_cents, date, note) VALUES (?, ?, ?, ?, ?)')
 			.run(nanoid(), invoiceId, input.amountCents, input.date, input.note);
-		const paidCents = (
-			database
-				.prepare('SELECT COALESCE(SUM(amount_cents), 0) total FROM payments WHERE invoice_id = ?')
-				.get(invoiceId) as { total: number }
-		).total;
+		refreshPaidState(invoice);
+	})();
+}
+
+function refreshPaidState(invoice: Invoice): void {
+	const database = getDb();
+	const paidCents = (
 		database
-			.prepare('UPDATE invoices SET paid_cents = ?, status = ?, updated_at = ? WHERE id = ?')
-			.run(
-				paidCents,
-				paidCents >= invoice.totals.totalCents ? 'paid' : 'issued',
-				nowISO(),
-				invoiceId
-			);
+			.prepare('SELECT COALESCE(SUM(amount_cents), 0) total FROM payments WHERE invoice_id = ?')
+			.get(invoice.id) as { total: number }
+	).total;
+	database
+		.prepare('UPDATE invoices SET paid_cents = ?, status = ?, updated_at = ? WHERE id = ?')
+		.run(paidCents, paidCents >= invoice.totals.totalCents ? 'paid' : 'issued', nowISO(), invoice.id);
+}
+
+export function listPayments(invoiceId: string): Payment[] {
+	return (
+		getDb()
+			.prepare('SELECT * FROM payments WHERE invoice_id = ? ORDER BY date, rowid')
+			.all(invoiceId) as Array<{ id: string; invoice_id: string; amount_cents: number; date: string; note: string }>
+	).map((row) => ({
+		id: row.id, invoiceId: row.invoice_id, amountCents: row.amount_cents, date: row.date, note: row.note
+	}));
+}
+
+/** Takes back a payment recorded by mistake and reopens the invoice when it is no longer covered. */
+export function deletePayment(invoiceId: string, paymentId: string): void {
+	const database = getDb();
+	database.transaction(() => {
+		const invoice = getInvoice(invoiceId);
+		if (!invoice) throw new Error('Invoice not found');
+		if (invoice.status === 'cancelled') throw new Error('Payments of a cancelled invoice cannot change');
+		const removed = database
+			.prepare('DELETE FROM payments WHERE id = ? AND invoice_id = ?')
+			.run(paymentId, invoiceId);
+		if (removed.changes) refreshPaidState(invoice);
 	})();
 }

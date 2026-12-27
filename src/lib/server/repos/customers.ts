@@ -42,16 +42,18 @@ function toCustomer(row: CustomerRow): Customer {
 
 export type CustomerInput = Omit<Customer, 'id' | 'archived' | 'createdAt' | 'updatedAt'>;
 
+/** SQLite's LIKE only folds ASCII case, so „štúdio“ would never find „Štúdio“. */
+function searchable(value: string): string {
+	return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
 export function listCustomers(opts: { includeArchived?: boolean; search?: string } = {}): Customer[] {
-	const where: string[] = [];
-	const params: unknown[] = [];
-	if (!opts.includeArchived) where.push('archived = 0');
-	if (opts.search) {
-		where.push('(name LIKE ? OR ico LIKE ?)');
-		params.push(`%${opts.search}%`, `%${opts.search}%`);
-	}
-	const sql = `SELECT * FROM customers ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY name COLLATE NOCASE`;
-	return (getDb().prepare(sql).all(...params) as CustomerRow[]).map(toCustomer);
+	const sql = `SELECT * FROM customers ${opts.includeArchived ? '' : 'WHERE archived = 0'}`;
+	const customers = (getDb().prepare(sql).all() as CustomerRow[]).map(toCustomer);
+	const needle = searchable(opts.search ?? '');
+	return customers
+		.filter((customer) => searchable(customer.name).includes(needle) || customer.ico.includes(needle))
+		.sort((a, b) => a.name.localeCompare(b.name, 'sk'));
 }
 
 export function getCustomer(id: string): Customer | null {

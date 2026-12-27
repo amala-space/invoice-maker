@@ -46,7 +46,7 @@ export function createDesktopMain({
 			} catch (error) {
 				const detail = error instanceof Error ? error.message : String(error);
 				host.stop();
-				showStartupError('InvoiceOS could not start', detail);
+				showStartupError('InvoiceOS sa nepodarilo spustiť', detail);
 				isQuitting = true;
 				app.quit();
 			}

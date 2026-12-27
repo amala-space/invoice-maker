@@ -8,15 +8,17 @@ import {
 	saveQuoteDefaults
 } from '$lib/server/repos/settings';
 import { isValidIban, normalizeIban } from '$lib/domain/iban';
-import { parseSequenceStart } from '$lib/domain/numbering';
+import { formatInvoiceNumber, parseSequenceStart } from '$lib/domain/numbering';
 import { todayISO } from '$lib/server/db';
 import { checkbox, numberValue, text, vatMode } from '$lib/server/forms';
+import { APP_VERSION } from '$lib/server/version';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => ({
 	company: getCompany(),
 	defaults: getInvoiceDefaults(),
-	quoteDefaults: getQuoteDefaults()
+	quoteDefaults: getQuoteDefaults(),
+	appVersion: APP_VERSION
 });
 
 export const actions: Actions = {
@@ -32,6 +34,30 @@ export const actions: Actions = {
 		const numberingScheme = text(data, 'numberingScheme') || 'YYYY####';
 		const numberingStart = text(data, 'numberingStart');
 		const year = Number(todayISO().slice(0, 4));
+		const quoteScheme = text(data, 'quoteNumberingScheme') || 'CP-YYYY/###';
+		for (const scheme of [numberingScheme, quoteScheme]) {
+			// Without exactly one counter every document would get the same number.
+			if (scheme.match(/#+/g)?.length !== 1) {
+				return fail(400, { message: `Schéma „${scheme}“ musí obsahovať jednu skupinu znakov # pre poradové číslo.` });
+			}
+		}
+		// The variable symbol keeps 10 digits at most, so a longer number would stop being unique.
+		if (formatInvoiceNumber(numberingScheme, year, 1).replace(/\D/g, '').length > 10) {
+			return fail(400, { message: `Schéma „${numberingScheme}“ má viac ako 10 číslic a nezmestí sa do variabilného symbolu.` });
+		}
+		const currency = (text(data, 'currency') || 'EUR').toUpperCase();
+		if (!Intl.supportedValuesOf('currency').includes(currency)) {
+			return fail(400, { message: `Mena „${currency}“ nie je platný kód (napr. EUR, CZK).` });
+		}
+		const dueDays = numberValue(data, 'dueDays', 14);
+		const quoteValidityDays = numberValue(data, 'quoteValidityDays', 14);
+		if (![dueDays, quoteValidityDays].every((days) => Number.isInteger(days) && days >= 0 && days <= 3650)) {
+			return fail(400, { message: 'Splatnosť a platnosť ponuky musia byť celé počty dní.' });
+		}
+		const defaultVatRate = numberValue(data, 'defaultVatRate', 23);
+		if (defaultVatRate < 0 || defaultVatRate > 100) {
+			return fail(400, { message: 'Sadzba DPH musí byť od 0 do 100 %.' });
+		}
 		if (numberingStart && parseSequenceStart(numberingScheme, year, numberingStart) === null) {
 			return fail(400, {
 				message: `Začiatok číslovania „${numberingStart}“ nesedí so schémou „${numberingScheme}“ pre rok ${year}.`
@@ -57,16 +83,16 @@ export const actions: Actions = {
 		saveInvoiceDefaults({
 			numberingScheme,
 			numberingStart,
-			dueDays: numberValue(data, 'dueDays', 14),
-			currency: text(data, 'currency') || 'EUR',
-			defaultVatRate: numberValue(data, 'defaultVatRate', 23),
+			dueDays,
+			currency,
+			defaultVatRate,
 			defaultNote: text(data, 'defaultNote'),
 			defaultUnit: text(data, 'defaultUnit') || 'ks',
 			showBranding: checkbox(data, 'showBranding')
 		});
 		saveQuoteDefaults({
-			numberingScheme: text(data, 'quoteNumberingScheme') || 'CP-YYYY/###',
-			validityDays: numberValue(data, 'quoteValidityDays', 14)
+			numberingScheme: quoteScheme,
+			validityDays: quoteValidityDays
 		});
 		return { success: true };
 	}

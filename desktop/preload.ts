@@ -1,4 +1,4 @@
-import { contextBridge } from 'electron';
-import { desktopApi } from './preload-runtime.js';
+import { contextBridge, ipcRenderer } from 'electron';
+import { createDesktopApi } from './preload-runtime.js';
 
-contextBridge.exposeInMainWorld('desktop', desktopApi);
+contextBridge.exposeInMainWorld('desktop', createDesktopApi((channel) => ipcRenderer.invoke(channel)));
