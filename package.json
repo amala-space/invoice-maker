@@ -5,6 +5,9 @@
 	"private": true,
 	"version": "0.0.1",
 	"type": "module",
+	"engines": {
+		"node": ">=22.17"
+	},
 	"main": "dist-electron/main.cjs",
 	"scripts": {
 		"dev": "vite dev",
@@ -20,38 +23,37 @@
 		"desktop:package": "pnpm desktop:build && electron-builder --config electron-builder.yml --win nsis"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-auto": "^7.0.1",
-		"@sveltejs/adapter-node": "^5.5.7",
-		"@sveltejs/kit": "^2.63.0",
-		"@sveltejs/vite-plugin-svelte": "^7.1.2",
-		"@tailwindcss/vite": "^4.3.2",
-		"@types/better-sqlite3": "^7.6.13",
-		"@types/node": "20.19.25",
+		"@sveltejs/adapter-node": "^6.0.8",
+		"@sveltejs/kit": "^3.7.0",
+		"@sveltejs/ts-content-mapper": "^0.2.2",
+		"@sveltejs/vite-plugin-svelte": "^7.4.0",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/better-sqlite3": "^9.6.0",
+		"@types/node": "^24.0.0",
 		"@types/qrcode": "^1.5.6",
-		"electron": "38.0.0",
-		"electron-builder": "26.0.12",
-		"esbuild": "0.28.1",
-		"svelte": "^5.56.1",
-		"svelte-check": "^4.6.0",
-		"tailwindcss": "^4.3.2",
-		"typescript": "^6.0.3",
-		"vite": "^8.0.16",
-		"vitest": "^4.1.9"
+		"electron": "45.8.2",
+		"electron-builder": "26.18.0",
+		"esbuild": "0.28.2",
+		"svelte": "^5.63.0",
+		"svelte-check": "^4.8.2",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6",
+		"vitest": "^5.1.2"
 	},
 	"pnpm": {
 		"onlyBuiltDependencies": [
-			"better-sqlite3",
 			"electron",
 			"esbuild",
 			"puppeteer"
 		]
 	},
 	"dependencies": {
-		"better-sqlite3": "^11.10.0",
-		"bysquare": "^4.0.0",
-		"electron-updater": "6.6.2",
-		"nanoid": "^5.1.16",
-		"puppeteer": "24.31.0",
+		"better-sqlite3": "^13.2.0",
+		"bysquare": "^4.2.0",
+		"electron-updater": "6.8.11",
+		"nanoid": "^6.0.2",
+		"puppeteer": "26.3.0",
 		"qrcode": "^1.5.4"
 	}
 }

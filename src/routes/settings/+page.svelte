@@ -40,7 +40,7 @@
 <div class="mb-6"><h1 class="page-title">Nastavenia</h1><p class="muted mt-1">Firemné údaje, platby a predvolené hodnoty faktúr.</p></div>
 {#if form?.message}<p class="mb-4 rounded-xl bg-rose-50 p-3 text-rose-700">{form.message}</p>{/if}
 {#if form?.success}<p class="mb-4 rounded-xl bg-emerald-50 p-3 text-emerald-700">Nastavenia sú uložené.</p>{/if}
-<form method="POST" use:enhance={submit.enhance} class="grid items-start gap-6 lg:grid-cols-2">
+<form method="POST" {@attach enhance(submit.enhance)} class="grid items-start gap-6 lg:grid-cols-2">
 	<section class="card grid gap-4">
 		<h2 class="text-lg font-bold">Dodávateľ</h2>
 		<label class="field">Názov firmy<input id="name" name="name" required defaultValue={data.company.name} /></label>
