@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { enhance } from '$app/forms';
 	import { createSubmit } from '$lib/submit.svelte';
 	import { isOverdue } from '$lib/domain/invoice-status';
@@ -10,7 +11,7 @@
 	const isCredit = $derived(Boolean(invoice.correctsInvoiceId));
 	const submit = createSubmit();
 	const takesPayment = $derived(!cancelled && !isCredit && invoice.status !== 'draft' && remaining > 0);
-	function money(cents: number) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency: invoice.currency }).format(cents / 100); }
+	function money(cents: number) { return formatCents(cents, invoice.currency); }
 	/** In-page on purpose: window.confirm() in Electron on Windows can leave every input unfocusable. */
 	let deleteDialog = $state<HTMLDialogElement | null>(null);
 	function statusLabel() {

@@ -36,3 +36,9 @@ export function calcTotals(items: LineItem[], vatMode: VatMode): InvoiceTotals {
 	const vatCents = recap.reduce((sum, row) => sum + row.vatCents, 0);
 	return { subtotalCents, vatCents, totalCents: subtotalCents + vatCents, recap };
 }
+
+/** Totals frozen in a stored document; recalculated when the record has none. */
+export function storedTotals(json: string, items: LineItem[], vatMode: VatMode): InvoiceTotals {
+	const stored = JSON.parse(json || '{}') as Partial<InvoiceTotals>;
+	return Number.isFinite(stored.totalCents) && stored.recap ? (stored as InvoiceTotals) : calcTotals(items, vatMode);
+}

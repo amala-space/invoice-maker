@@ -6,6 +6,12 @@ export function roundHalfUp(n: number): number {
 	return sign * Math.floor(abs + 0.5);
 }
 
-export function formatCents(cents: number, currency: string, locale = 'sk-SK'): string {
+/** Shows a dash when there is no amount yet, never "NaN €". */
+export function formatCents(
+	cents: number | null | undefined,
+	currency: string,
+	locale = 'sk-SK'
+): string {
+	if (cents === null || cents === undefined || !Number.isFinite(cents)) return '–';
 	return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100);
 }

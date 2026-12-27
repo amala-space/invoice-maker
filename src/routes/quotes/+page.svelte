@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { formatDate } from '$lib/domain/dates';
 	let { data } = $props();
 	let filter = $state('all');
@@ -6,7 +7,7 @@
 	function label(status: string) {
 		return ({ draft: 'Koncept', issued: 'Vystavená', accepted: 'Prijatá', rejected: 'Zamietnutá', expired: 'Expirovaná' } as Record<string, string>)[status];
 	}
-	function money(cents: number, currency: string) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency }).format(cents / 100); }
+	function money(cents: number, currency: string) { return formatCents(cents, currency); }
 </script>
 
 <div class="mb-6 flex items-start justify-between gap-4"><div><h1 class="page-title">Cenové ponuky</h1><p class="muted mt-1">Nezáväzné ponuky pripravené pre zákazníkov.</p></div><a class="btn-primary" href="/quotes/new">+ Nová ponuka</a></div>

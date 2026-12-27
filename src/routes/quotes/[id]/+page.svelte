@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { formatDate } from '$lib/domain/dates';
 	let { data, form } = $props();
 	const quote = $derived(data.quote);
-	function money(cents: number) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency: quote.currency }).format(cents / 100); }
+	function money(cents: number) { return formatCents(cents, quote.currency); }
 	function label(status: string) { return ({ draft: 'Koncept', issued: 'Vystavená', accepted: 'Prijatá', rejected: 'Zamietnutá', expired: 'Expirovaná' } as Record<string, string>)[status]; }
 </script>
 

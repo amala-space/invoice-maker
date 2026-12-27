@@ -29,4 +29,8 @@ describe('formatCents', () => {
 	it('formats negative amounts', () => {
 		expect(formatCents(-500, 'EUR')).toMatch(/-5,00\s?€/u);
 	});
+
+	it('shows a dash when there is no amount', () => {
+		for (const value of [undefined, null, NaN]) expect(formatCents(value, 'EUR')).toBe('–');
+	});
 });

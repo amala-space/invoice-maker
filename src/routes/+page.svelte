@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { invoiceCountLabel, isOverdue } from '$lib/domain/invoice-status';
 	let { data } = $props();
 	const stats = $derived(data.stats);
-	function money(cents: number, currency = stats.currency) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency }).format(cents / 100); }
+	function money(cents: number, currency = stats.currency) { return formatCents(cents, currency); }
 	function invoiceStatus(invoice: (typeof stats.recentInvoices)[number]) {
 		if (invoice.status === 'cancelled') return 'Stornovaná';
 		if (isOverdue(invoice, data.today)) return 'Po splatnosti';

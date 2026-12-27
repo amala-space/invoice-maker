@@ -1,6 +1,6 @@
-import { calcTotals } from '$lib/domain/invoice-calc';
+import { calcTotals, storedTotals } from '$lib/domain/invoice-calc';
 import { nextInvoiceNumber, parseSequenceStart, variableSymbolFrom } from '$lib/domain/numbering';
-import type { CustomerDetails, Invoice, InvoiceTotals, LineItem, Payment, VatMode } from '$lib/domain/types';
+import type { CustomerDetails, Invoice, LineItem, Payment, VatMode } from '$lib/domain/types';
 import { nanoid } from 'nanoid';
 import { getDb, nowISO } from '../db';
 import { getCustomer } from './customers';
@@ -81,7 +81,7 @@ function toInvoice(row: InvoiceRow): Invoice {
 		totals:
 			row.status === 'draft'
 				? calcTotals(items, row.vat_mode)
-				: (JSON.parse(row.totals) as InvoiceTotals),
+				: storedTotals(row.totals, items, row.vat_mode),
 		paidCents: row.paid_cents,
 		correctsInvoiceId: row.corrects_invoice_id,
 		cancelledAt: row.cancelled_at,

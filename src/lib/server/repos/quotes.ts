@@ -1,8 +1,7 @@
-import { calcTotals } from '$lib/domain/invoice-calc';
+import { calcTotals, storedTotals } from '$lib/domain/invoice-calc';
 import { nextInvoiceNumber } from '$lib/domain/numbering';
 import type {
 	CustomerDetails,
-	InvoiceTotals,
 	LineItem,
 	Quote,
 	QuoteStatus,
@@ -62,12 +61,7 @@ function toQuote(row: QuoteRow): Quote {
 		vatMode: row.vat_mode,
 		items: parseJson(row.items, []),
 		note: row.note,
-		totals: parseJson<InvoiceTotals>(row.totals, {
-			subtotalCents: 0,
-			vatCents: 0,
-			totalCents: 0,
-			recap: []
-		}),
+		totals: storedTotals(row.totals, parseJson<LineItem[]>(row.items, []), row.vat_mode),
 		convertedInvoiceId: row.converted_invoice_id,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at

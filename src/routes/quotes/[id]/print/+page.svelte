@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { calcLineNetCents } from '$lib/domain/invoice-calc';
 	import { formatDate } from '$lib/domain/dates';
 	let { data } = $props();
 	const quote = $derived(data.quote);
 	const supplier = $derived(quote.supplierSnapshot!);
 	const customer = $derived(quote.customerSnapshot!);
-	function money(cents: number) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency: quote.currency }).format(cents / 100); }
+	function money(cents: number) { return formatCents(cents, quote.currency); }
 	function address(party: { street: string; zip: string; city: string; country: string }) { return [party.street, [party.zip, party.city].filter(Boolean).join(' '), party.country].filter(Boolean); }
 </script>
 

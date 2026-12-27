@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { formatCents } from '$lib/domain/money';
 	import { calcLineNetCents } from '$lib/domain/invoice-calc';
 	import { formatDate } from '$lib/domain/dates';
 	let { data } = $props();
 	const invoice = $derived(data.invoice);
 	const supplier = $derived(invoice.supplierSnapshot!);
 	const customer = $derived(invoice.customerSnapshot!);
-	function money(cents: number) { return new Intl.NumberFormat('sk-SK', { style: 'currency', currency: invoice.currency }).format(cents / 100); }
+	function money(cents: number) { return formatCents(cents, invoice.currency); }
 	function address(party: { street: string; zip: string; city: string; country: string }) { return [party.street, [party.zip, party.city].filter(Boolean).join(' '), party.country].filter(Boolean); }
 	/** Slovak-only unless the invoice is flagged bilingual. */
 	const label = $derived((sk: string, en: string) => (invoice.bilingual ? `${sk} / ${en}` : sk));
