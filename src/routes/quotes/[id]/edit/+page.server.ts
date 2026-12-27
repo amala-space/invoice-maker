@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
-import { listCustomers } from '$lib/server/repos/customers';
+import { getCustomer } from '$lib/server/repos/customers';
 import { getQuote, updateQuote } from '$lib/server/repos/quotes';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -8,7 +8,7 @@ export const load: PageServerLoad = ({ params }) => {
 	const quote = getQuote(params.id);
 	if (!quote) error(404, 'Cenová ponuka neexistuje');
 	if (quote.status !== 'draft') error(400, 'Upravovať možno iba koncept');
-	return { quote, customers: listCustomers() };
+	return { quote, customer: quote.customerId ? getCustomer(quote.customerId) : quote.customerSnapshot };
 };
 
 export const actions: Actions = {

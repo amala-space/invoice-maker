@@ -1,24 +1,34 @@
 <script lang="ts">
+	import type { Customer, CustomerDetails } from '$lib/domain/types';
+
 	type LocalResult = { source: 'local'; id: string; name: string; ico: string; city: string };
 	type RegistryResult = { source: 'registry'; ico: string; name: string; city: string; legalForm: string; status: string };
-	type Snapshot = {
-		name: string; ico: string; dic: string; icDph: string; street: string; city: string;
-		zip: string; country: string; email: string; phone: string; tags: string[];
-	};
 	type Selected =
 		| { source: 'local'; id: string; name: string; ico: string; city: string }
-		| { source: 'registry'; name: string; ico: string; city: string; snapshot: Snapshot };
+		| { source: 'registry'; name: string; ico: string; city: string; snapshot: CustomerDetails };
 
-	let query = $state('');
+	/** Pre-selects the customer of an existing draft: a saved one, or an invoice-only snapshot. */
+	let { customer = null }: { customer?: Customer | CustomerDetails | null } = $props();
+
+	function initialSelection(): Selected | null {
+		if (!customer) return null;
+		const { name, ico, city } = customer;
+		return 'id' in customer
+			? { source: 'local', id: customer.id, name, ico, city }
+			: { source: 'registry', name, ico, city, snapshot: customer };
+	}
+
+	let selected = $state<Selected | null>(initialSelection());
+	let query = $state(initialSelection()?.name ?? '');
 	let local = $state<LocalResult[]>([]);
 	let registry = $state<RegistryResult[]>([]);
-	let selected = $state<Selected | null>(null);
 	let loading = $state(false);
 	let saving = $state(false);
 	let message = $state('');
 	/** The panel floats over the fields below, so it must close on Escape or an outside click. */
 	let open = $state(false);
 	let container = $state<HTMLDivElement | null>(null);
+	let input = $state<HTMLInputElement | null>(null);
 	let requestNumber = 0;
 
 	function closeOnOutsidePointer(event: PointerEvent) {
@@ -29,13 +39,22 @@
 		if (event.key === 'Escape' && open) open = false;
 	}
 
+	/** Blocks submitting without a customer in the browser, so the rest of the form is not lost. */
+	$effect(() => {
+		input?.setCustomValidity(selected ? '' : 'Vyberte zákazníka zo zoznamu.');
+	});
+
 	$effect(() => {
 		const value = query.trim();
+		// Any answer still on its way belongs to an older query.
+		requestNumber++;
+		loading = false;
 		if (selected || value.length < 2) {
 			local = [];
 			registry = [];
 			return;
 		}
+		loading = true;
 		const timer = setTimeout(() => void runSearch(value), 250);
 		return () => clearTimeout(timer);
 	});
@@ -65,11 +84,13 @@
 	}
 
 	async function selectRegistry(company: RegistryResult) {
+		const current = ++requestNumber;
 		loading = true;
 		message = '';
 		try {
 			const response = await fetch(`/api/ico/${company.ico}`);
 			const details = await response.json();
+			if (current !== requestNumber) return;
 			if (!response.ok) throw new Error(details.message);
 			selected = {
 				source: 'registry', name: details.name, ico: details.ico, city: details.city,
@@ -82,9 +103,9 @@
 			query = details.name;
 			open = false;
 		} catch (error) {
-			message = error instanceof Error ? error.message : 'Firmu sa nepodarilo načítať.';
+			if (current === requestNumber) message = error instanceof Error ? error.message : 'Firmu sa nepodarilo načítať.';
 		} finally {
-			loading = false;
+			if (current === requestNumber) loading = false;
 		}
 	}
 
@@ -116,6 +137,14 @@
 		query = '';
 		message = '';
 		open = false;
+		input?.focus();
+	}
+
+	/** Typing over a chosen customer starts a new search; the field is never locked. */
+	function handleInput() {
+		selected = null;
+		message = '';
+		open = true;
 	}
 </script>
 
@@ -124,12 +153,14 @@
 <div class="relative grid gap-2" bind:this={container}>
 	<label class="field">Zákazník
 		<input
+			bind:this={input}
+			class="scroll-mt-28"
 			bind:value={query}
 			placeholder="Hľadať názov alebo IČO…"
 			autocomplete="off"
-			disabled={Boolean(selected)}
-			oninput={() => (open = true)}
-			onfocus={() => (open = true)}
+			disabled={saving}
+			oninput={handleInput}
+			onfocus={() => { open = true; if (selected) input?.select(); }}
 		/>
 	</label>
 	<input type="hidden" name="customerId" value={selected?.source === 'local' ? selected.id : ''} />
