@@ -23,7 +23,7 @@
 	</header>
 
 	<section class="grid grid-cols-2 gap-10 py-8">
-		<div><p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">{label('Dodávateľ', 'Supplier')}</p><h2 class="text-lg font-bold">{supplier.name}</h2>{#each address(supplier) as line}<p>{line}</p>{/each}<div class="mt-3 grid grid-cols-[auto_1fr] gap-x-3"><span>IČO:</span><strong>{supplier.ico}</strong><span>DIČ:</span><span>{supplier.dic}</span>{#if supplier.icDph}<span>IČ DPH:</span><span>{supplier.icDph}</span>{/if}</div></div>
+		<div><p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">{label('Dodávateľ', 'Supplier')}</p><h2 class="text-lg font-bold">{supplier.name}</h2>{#each address(supplier) as line}<p>{line}</p>{/each}<div class="mt-3 grid grid-cols-[auto_1fr] gap-x-3"><span>IČO:</span><strong>{supplier.ico}</strong><span>DIČ:</span><span>{supplier.dic}</span>{#if supplier.icDph}<span>IČ DPH:</span><span>{supplier.icDph}</span>{/if}</div>{#if invoice.showRegister && supplier.register?.trim()}<p class="mt-3 whitespace-pre-wrap text-xs text-slate-600">{supplier.register.trim()}</p>{/if}</div>
 		<div><p class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">{label('Odberateľ', 'Customer')}</p><h2 class="text-lg font-bold">{customer.name}</h2>{#each address(customer) as line}<p>{line}</p>{/each}<div class="mt-3 grid grid-cols-[auto_1fr] gap-x-3"><span>IČO:</span><strong>{customer.ico}</strong><span>DIČ:</span><span>{customer.dic}</span>{#if customer.icDph}<span>IČ DPH:</span><span>{customer.icDph}</span>{/if}</div></div>
 	</section>
 

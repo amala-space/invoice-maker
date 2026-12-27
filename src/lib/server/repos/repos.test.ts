@@ -66,7 +66,7 @@ afterEach(() => {
 describe('database and repositories', () => {
 	test('migrates a new database once and enables foreign keys', () => {
 		const db = getDb();
-		expect(db.pragma('user_version', { simple: true })).toBe(6);
+		expect(db.pragma('user_version', { simple: true })).toBe(7);
 		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
 		expect(getQuoteDefaults()).toMatchObject({ numberingScheme: 'CP-YYYY/###', validityDays: 14 });
 		expect(() => getDb()).not.toThrow();
@@ -89,7 +89,7 @@ describe('database and repositories', () => {
 		legacy.close();
 
 		const migrated = getDb();
-		expect(migrated.pragma('user_version', { simple: true })).toBe(6);
+		expect(migrated.pragma('user_version', { simple: true })).toBe(7);
 		expect(migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'quotes'").get()).toBeTruthy();
 	});
 
@@ -216,6 +216,20 @@ describe('database and repositories', () => {
 		expect(draft.showPaymentQr).toBe(true);
 		expect(updateInvoice(draft.id, { ...draft, showPaymentQr: false })?.showPaymentQr).toBe(false);
 		expect(createInvoice({ ...draft, customerId: customer.id, showPaymentQr: false }).showPaymentQr).toBe(false);
+	});
+
+	test('prints the register text by default, stores an opt-out, and carries it to corrections', () => {
+		const customer = createCustomer(customerInput);
+		saveCompany({ ...getCompany(), name: 'Moja firma', register: 'OR OS Bratislava I, vložka 1/B' });
+		const draft = createInvoice({
+			customerId: customer.id, currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19',
+			deliveryDate: '2026-07-05', vatMode: 'non_vat', items: [], note: ''
+		});
+		expect(draft.showRegister).toBe(true);
+		expect(updateInvoice(draft.id, { ...draft, showRegister: false })?.showRegister).toBe(false);
+		const issued = issueInvoice(draft.id)!;
+		expect(issued.supplierSnapshot?.register).toBe('OR OS Bratislava I, vložka 1/B');
+		expect(createCorrectiveInvoice(issued.id, '2026-08-02').showRegister).toBe(false);
 	});
 
 	test('keeps invoices Slovak-only unless bilingual is requested', () => {

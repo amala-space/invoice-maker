@@ -94,6 +94,8 @@ export interface Invoice {
 	bilingual: boolean;
 	/** render the PAY by square QR on this invoice's print/PDF */
 	showPaymentQr: boolean;
+	/** print the supplier's register / zápis text on this invoice's print/PDF */
+	showRegister: boolean;
 	variableSymbol: string;
 	totals: InvoiceTotals;
 	paidCents: number;

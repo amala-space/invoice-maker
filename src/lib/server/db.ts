@@ -152,6 +152,9 @@ const MIGRATIONS: string[] = [
 	);
 	CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes(status);
 	CREATE INDEX IF NOT EXISTS idx_quotes_converted_invoice ON quotes(converted_invoice_id);
+	`,
+	`
+	ALTER TABLE invoices ADD COLUMN show_register INTEGER NOT NULL DEFAULT 1;
 	`
 ];
 

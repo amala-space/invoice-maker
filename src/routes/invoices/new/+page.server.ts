@@ -50,7 +50,8 @@ export const actions: Actions = {
 			currency: text(data, 'currency') || 'EUR', issueDate: text(data, 'issueDate'),
 			dueDate: text(data, 'dueDate'), deliveryDate: text(data, 'deliveryDate'),
 			vatMode: vatMode(data), items, note: text(data, 'note'),
-			bilingual: checkbox(data, 'bilingual'), showPaymentQr: checkbox(data, 'showPaymentQr')
+			bilingual: checkbox(data, 'bilingual'), showPaymentQr: checkbox(data, 'showPaymentQr'),
+			showRegister: checkbox(data, 'showRegister')
 		});
 		const intent = text(data, 'intent');
 		if (intent === 'issue') issueInvoice(invoice.id, number);

@@ -22,6 +22,7 @@ interface InvoiceRow {
 	note: string;
 	bilingual: number;
 	show_payment_qr: number;
+	show_register: number;
 	variable_symbol: string;
 	totals: string;
 	paid_cents: number;
@@ -46,6 +47,8 @@ export interface InvoiceInput {
 	bilingual?: boolean;
 	/** PAY by square QR is printed unless explicitly turned off */
 	showPaymentQr?: boolean;
+	/** The supplier's register / zápis text is printed unless explicitly turned off */
+	showRegister?: boolean;
 	/** Set to make this invoice an opravná faktúra correcting another one. */
 	correctsInvoiceId?: string | null;
 }
@@ -71,6 +74,7 @@ function toInvoice(row: InvoiceRow): Invoice {
 		note: row.note,
 		bilingual: row.bilingual === 1,
 		showPaymentQr: row.show_payment_qr === 1,
+		showRegister: row.show_register === 1,
 		variableSymbol: row.variable_symbol,
 		totals: parseJson<InvoiceTotals>(row.totals, {
 			subtotalCents: 0,
@@ -97,8 +101,8 @@ export function createInvoice(input: InvoiceInput): Invoice {
 	getDb()
 		.prepare(
 			`INSERT INTO invoices
-			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, bilingual, show_payment_qr, corrects_invoice_id, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			(id, customer_id, customer_snapshot, currency, issue_date, due_date, delivery_date, vat_mode, items, note, bilingual, show_payment_qr, show_register, corrects_invoice_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		)
 		.run(
 			id,
@@ -113,6 +117,7 @@ export function createInvoice(input: InvoiceInput): Invoice {
 			input.note,
 			input.bilingual ? 1 : 0,
 			input.showPaymentQr === false ? 0 : 1,
+			input.showRegister === false ? 0 : 1,
 			input.correctsInvoiceId ?? null,
 			now,
 			now
@@ -203,7 +208,7 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 	getDb()
 		.prepare(
 			`UPDATE invoices SET customer_id = ?, customer_snapshot = ?, currency = ?, issue_date = ?, due_date = ?, delivery_date = ?,
-			 vat_mode = ?, items = ?, note = ?, bilingual = ?, show_payment_qr = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
+			 vat_mode = ?, items = ?, note = ?, bilingual = ?, show_payment_qr = ?, show_register = ?, updated_at = ? WHERE id = ? AND status = 'draft'`
 		)
 		.run(
 			input.customerId,
@@ -217,6 +222,7 @@ export function updateInvoice(id: string, input: InvoiceInput): Invoice | null {
 			input.note,
 			input.bilingual ? 1 : 0,
 			input.showPaymentQr === false ? 0 : 1,
+			input.showRegister === false ? 0 : 1,
 			nowISO(),
 			id
 		);
@@ -287,6 +293,7 @@ export function createCorrectiveInvoice(originalId: string, today: string): Invo
 		note: `Opravná faktúra k faktúre ${original.number}.`,
 		bilingual: original.bilingual,
 		showPaymentQr: false,
+		showRegister: original.showRegister,
 		correctsInvoiceId: original.id
 	});
 }
