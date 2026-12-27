@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { closeDb } from '$lib/server/db';
 import { createCustomer } from '$lib/server/repos/customers';
 import { createQuote, getQuote, issueQuote, listQuotes } from '$lib/server/repos/quotes';
+import { EMPTY_COMPANY, saveCompany } from '$lib/server/repos/settings';
 import { actions as detailActions } from './[id]/+page.server';
 import { actions as newActions } from './new/+page.server';
 
@@ -13,6 +14,7 @@ let dir: string;
 beforeEach(() => {
 	dir = fs.mkdtempSync(path.join(os.tmpdir(), 'invoiceos-quotes-route-'));
 	process.env.DATA_DIR = dir;
+	saveCompany({ ...EMPTY_COMPANY, name: 'Dodávateľ', ico: '11111111', street: 'Hlavná 1', city: 'Nitra' });
 });
 
 afterEach(() => {
@@ -73,4 +75,14 @@ test('converts an issued quotation once and rejects a second conversion', async 
 		status: 400,
 		data: { message: expect.stringMatching(/už bola premenená/) }
 	});
+});
+
+test('refuses to issue while supplier details are missing and creates nothing', async () => {
+	saveCompany(EMPTY_COMPANY);
+	const saved = createCustomer(customer);
+	const result = await newActions.default({
+		request: new Request('http://localhost/quotes/new', { method: 'POST', body: quoteForm(saved.id) })
+	} as never);
+	expect(result).toMatchObject({ status: 400, data: { message: expect.stringContaining('IČO') } });
+	expect(listQuotes()).toHaveLength(0);
 });

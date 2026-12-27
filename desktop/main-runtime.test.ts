@@ -37,7 +37,7 @@ describe('desktop main runtime', () => {
 		const runtime = createDesktopMain({ app, host, updater, showStartupError });
 		await runtime.start();
 
-		expect(showStartupError).toHaveBeenCalledWith('InvoiceOS could not start', 'server unavailable');
+		expect(showStartupError).toHaveBeenCalledWith('InvoiceOS sa nepodarilo spustiť', 'server unavailable');
 		expect(host.stop).toHaveBeenCalledOnce();
 		expect(app.quit).toHaveBeenCalledOnce();
 		expect(updater.start).not.toHaveBeenCalled();

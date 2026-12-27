@@ -41,6 +41,8 @@ export interface DesktopHostDependencies {
 	/** Starts Electron's private loopback PDF renderer before the server needs it. */
 	startPdfBridge?(input: { origin: string; token: PdfBridgeToken }): Promise<string>;
 	stopPdfBridge?(): void;
+	/** The local server died while the app was in use; every further click would fail. */
+	onServerExit?(): void;
 }
 
 export interface DesktopHost {
@@ -123,6 +125,7 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 				env: environment,
 				stdio: 'pipe'
 			});
+			const spawned = child;
 			let stderr = '';
 			child.stderr?.on('data', (chunk) => {
 				stderr = `${stderr}${chunk.toString()}`.slice(-2_000);
@@ -137,6 +140,9 @@ export function createDesktopHost(dependencies: DesktopHostDependencies): Deskto
 						reject(startupError(`exited before readiness with exit code ${code}`, stderr, pdfToken));
 					} else if (waitingForReadiness && signal) {
 						reject(startupError(`exited before readiness from signal ${signal}`, stderr, pdfToken));
+					} else if (!waitingForReadiness && child === spawned) {
+						// stop() clears `child` first, so a deliberate shutdown never lands here.
+						dependencies.onServerExit?.();
 					}
 				});
 			});

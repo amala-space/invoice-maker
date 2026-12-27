@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { formatDate } from '$lib/domain/dates';
+	import { isOverdue } from '$lib/domain/invoice-status';
 	let { data } = $props();
 	let filter = $state('all');
-	const today = new Date().toISOString().slice(0, 10);
 	const visible = $derived(data.invoices.filter((invoice) => filter === 'all' || status(invoice) === filter));
-	function status(invoice: (typeof data.invoices)[number]) { if (invoice.status === 'issued' && invoice.dueDate < today) return 'overdue'; return invoice.status; }
+	function status(invoice: (typeof data.invoices)[number]) { if (isOverdue(invoice, data.today)) return 'overdue'; return invoice.status; }
 	function label(value: string) { return ({ draft: 'Koncept', issued: 'Vystavená', paid: 'Uhradená', overdue: 'Po splatnosti', cancelled: 'Stornovaná' } as Record<string,string>)[value]; }
 	function badge(value: string) {
 		if (value === 'cancelled') return 'bg-slate-200 text-slate-700 line-through';

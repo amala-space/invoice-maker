@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -15,10 +15,28 @@ import { createDesktopUpdater } from './updater.js';
 const preloadPath = path.join(__dirname, 'preload.cjs');
 const pdfBridgeToken = generatePdfBridgeToken();
 let nativePdfBridge: NativePdfBridge | undefined;
+let mainWindow: BrowserWindow | undefined;
+
+const MAX_LOG_BYTES = 1_000_000;
+
+/** A packaged Windows app has no console, so server errors need a file support can ask for. */
+function appendErrorLog(text: string): void {
+	try {
+		const file = path.join(app.getPath('userData'), 'logs', 'server.log');
+		mkdirSync(path.dirname(file), { recursive: true });
+		if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) rmSync(file);
+		appendFileSync(file, `${new Date().toISOString()} ${text}\n`);
+	} catch {
+		// Logging must never take the app down.
+	}
+}
 
 function logServerOutput(stream: 'stdout' | 'stderr', output: Buffer): void {
 	const text = output.toString().replaceAll(pdfBridgeToken, '[redacted]');
-	if (stream === 'stderr') console.error(`[InvoiceOS server] ${text}`);
+	if (stream === 'stderr') {
+		console.error(`[InvoiceOS server] ${text}`);
+		appendErrorLog(text);
+	}
 	else console.info(`[InvoiceOS server] ${text}`);
 }
 
@@ -41,6 +59,7 @@ const host = createDesktopHost({
 		const window = new BrowserWindow(options);
 		const origin = host.getOrigin();
 		if (!origin) throw new Error('Desktop window was requested before a local server origin existed');
+		mainWindow = window;
 		hardenDesktopWindow(window, origin, (url) => shell.openExternal(url));
 		return window;
 	},
@@ -58,6 +77,11 @@ const host = createDesktopHost({
 	stopPdfBridge: () => {
 		nativePdfBridge?.stop();
 		nativePdfBridge = undefined;
+	},
+	onServerExit: () => {
+		appendErrorLog('Server exited unexpectedly');
+		dialog.showErrorBox('InvoiceOS', 'Aplikácia sa neočakávane zastavila. Uložené údaje zostali zachované. Spustite ju, prosím, znova.');
+		app.quit();
 	}
 });
 
@@ -130,4 +154,14 @@ const desktopMain = createDesktopMain({
 	showStartupError: (title, detail) => dialog.showErrorBox(title, detail)
 });
 
-void desktopMain.start();
+// A second copy would open the same database, so hand over to the running window instead.
+if (app.requestSingleInstanceLock()) {
+	app.on('second-instance', () => {
+		if (!mainWindow || mainWindow.isDestroyed()) return;
+		if (mainWindow.isMinimized()) mainWindow.restore();
+		mainWindow.focus();
+	});
+	void desktopMain.start();
+} else {
+	app.quit();
+}

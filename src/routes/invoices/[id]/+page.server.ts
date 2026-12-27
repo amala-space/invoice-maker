@@ -5,12 +5,15 @@ import {
 	cancelInvoice,
 	createCorrectiveInvoice,
 	deleteInvoice,
+	deletePayment,
 	getInvoice,
 	invoiceNumberExists,
 	issueInvoice,
 	listCorrections,
+	listPayments,
 	previewInvoiceNumber
 } from '$lib/server/repos/invoices';
+import { supplierProblem } from '$lib/server/repos/settings';
 import { todayISO } from '$lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -22,6 +25,7 @@ export const load: PageServerLoad = ({ params }) => {
 		invoice,
 		today: todayISO(),
 		nextNumber: previewInvoiceNumber(Number((invoice.issueDate || todayISO()).slice(0, 4))),
+		payments: listPayments(invoice.id),
 		corrections: listCorrections(invoice.id),
 		corrected: corrected && { id: corrected.id, number: corrected.number, issueDate: corrected.issueDate }
 	};
@@ -29,6 +33,10 @@ export const load: PageServerLoad = ({ params }) => {
 
 export const actions: Actions = {
 	issue: async ({ params, request }) => {
+		const invoice = getInvoice(params.id);
+		if (!invoice) error(404, 'Faktúra neexistuje');
+		const missing = supplierProblem(invoice.vatMode);
+		if (missing) return fail(400, { message: missing });
 		const number = text(await request.formData(), 'number');
 		if (number && invoiceNumberExists(number)) {
 			return fail(400, { message: `Faktúra s číslom ${number} už existuje.` });
@@ -40,7 +48,17 @@ export const actions: Actions = {
 		const data = await request.formData();
 		const amountCents = Math.round(numberValue(data, 'amount') * 100);
 		if (amountCents <= 0) return fail(400, { message: 'Suma musí byť kladná.' });
-		addPayment(params.id, { amountCents, date: text(data, 'date'), note: text(data, 'note') });
+		const date = text(data, 'date');
+		if (!date) return fail(400, { message: 'Zadajte dátum úhrady.' });
+		addPayment(params.id, { amountCents, date, note: text(data, 'note') });
+		return { success: true };
+	},
+	unpay: async ({ params, request }) => {
+		try {
+			deletePayment(params.id, text(await request.formData(), 'paymentId'));
+		} catch {
+			return fail(400, { message: 'Úhradu sa nepodarilo zrušiť.' });
+		}
 		return { success: true };
 	},
 	cancel: async ({ params, request }) => {

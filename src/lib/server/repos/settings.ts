@@ -1,4 +1,4 @@
-import type { CompanyProfile } from '$lib/domain/types';
+import type { CompanyProfile, VatMode } from '$lib/domain/types';
 import { getDb } from '../db';
 
 export interface InvoiceDefaults {
@@ -69,6 +69,23 @@ function saveSetting(key: string, value: unknown): void {
 
 export function getCompany(): CompanyProfile {
 	return getSetting('company', EMPTY_COMPANY);
+}
+
+/**
+ * Issuing freezes the supplier details into the document, so they must be complete first.
+ * Returns a message for the user, or null when a document may be issued.
+ */
+export function supplierProblem(vatMode: VatMode): string | null {
+	const company = getCompany();
+	const required: Array<[string, string]> = [
+		['názov firmy', company.name],
+		['IČO', company.ico],
+		['ulica', company.street],
+		['mesto', company.city]
+	];
+	if (vatMode !== 'non_vat') required.push(['IČ DPH', company.icDph]);
+	const missing = required.filter(([, value]) => !value.trim()).map(([label]) => label);
+	return missing.length ? `Pred vystavením doplňte v Nastaveniach: ${missing.join(', ')}.` : null;
 }
 
 export function saveCompany(company: CompanyProfile): void {

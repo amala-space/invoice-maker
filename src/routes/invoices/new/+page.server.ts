@@ -1,13 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { checkbox, parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
-import { listCustomers } from '$lib/server/repos/customers';
+import { checkbox, documentProblem, parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
 import {
 	createInvoice,
 	invoiceNumberExists,
 	issueInvoice,
 	previewInvoiceNumber
 } from '$lib/server/repos/invoices';
-import { getInvoiceDefaults } from '$lib/server/repos/settings';
+import { getCompany, getInvoiceDefaults, supplierProblem } from '$lib/server/repos/settings';
 import { todayISO } from '$lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -21,7 +20,7 @@ export const load: PageServerLoad = () => {
 	const defaults = getInvoiceDefaults();
 	const today = todayISO();
 	return {
-		customers: listCustomers(),
+		vatMode: getCompany().vatMode,
 		defaults,
 		today,
 		dueDate: addDays(today, defaults.dueDays),
@@ -39,7 +38,13 @@ export const actions: Actions = {
 		} catch {
 			return fail(400, { message: 'Vyberte uloženého zákazníka alebo firmu z registra.' });
 		}
-		if (!items.length) return fail(400, { message: 'Pridajte aspoň jednu položku.' });
+		const problem = documentProblem(data, { issueDate: 'Dátum vystavenia', dueDate: 'Splatnosť', deliveryDate: 'Dátum dodania' });
+		if (problem) return fail(400, { message: problem });
+		const mode = vatMode(data);
+		if (text(data, 'intent') === 'issue') {
+			const missing = supplierProblem(mode);
+			if (missing) return fail(400, { message: missing });
+		}
 		// Checked before the draft exists so a clash cannot leave a half-created invoice behind.
 		const number = text(data, 'number');
 		if (number && invoiceNumberExists(number)) {
@@ -49,7 +54,7 @@ export const actions: Actions = {
 			...customer,
 			currency: text(data, 'currency') || 'EUR', issueDate: text(data, 'issueDate'),
 			dueDate: text(data, 'dueDate'), deliveryDate: text(data, 'deliveryDate'),
-			vatMode: vatMode(data), items, note: text(data, 'note'),
+			vatMode: mode, items, note: text(data, 'note'),
 			bilingual: checkbox(data, 'bilingual'), showPaymentQr: checkbox(data, 'showPaymentQr'),
 			showRegister: checkbox(data, 'showRegister')
 		});

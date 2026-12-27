@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { closeDb, getDb } from '../db';
+import { closeDb, getDb, todayISO } from '../db';
 import { createCustomer, getCustomer, listCustomers, setCustomerArchived } from './customers';
 import {
 	addPayment,
@@ -11,6 +11,8 @@ import {
 	createCorrectiveInvoice,
 	createInvoice,
 	deleteInvoice,
+	deletePayment,
+	listPayments,
 	listCorrections,
 	getInvoice,
 	getDashboardStats,
@@ -407,5 +409,74 @@ describe('database and repositories', () => {
 		const disposable = createQuote(input);
 		deleteQuote(disposable.id);
 		expect(getQuote(disposable.id)).toBeNull();
+	});
+
+	const items = [{ description: 'Služba', quantity: 1, unit: 'ks', unitPriceCents: 10_000, vatRate: 23, discountPct: 0 }];
+	const base = {
+		currency: 'EUR', issueDate: '2026-07-05', dueDate: '2026-07-19', deliveryDate: '2026-07-05',
+		vatMode: 'vat' as const, items, note: ''
+	};
+
+	test('backs up daily and before a migration', () => {
+		createCustomer(customerInput);
+		const daily = path.join(dir, 'backups', `invoiceos-${todayISO()}.db`);
+		expect(fs.existsSync(daily)).toBe(true);
+		getDb().exec('ALTER TABLE invoices DROP COLUMN show_register; PRAGMA user_version = 6;');
+		closeDb();
+		getDb();
+		const name = fs.readdirSync(path.join(dir, 'backups')).find((file) => file.startsWith('pred-aktualizaciou-v6'))!;
+		const copy = new Database(path.join(dir, 'backups', name), { readonly: true });
+		expect(copy.pragma('user_version', { simple: true })).toBe(6);
+		expect(copy.prepare('SELECT COUNT(*) n FROM customers').get()).toEqual({ n: 1 });
+		copy.close();
+	});
+
+	test('keeps only the newest 30 daily backups', () => {
+		const backups = path.join(dir, 'backups');
+		fs.mkdirSync(backups);
+		for (let day = 1; day <= 31; day++) fs.writeFileSync(path.join(backups, `invoiceos-2020-01-${String(day).padStart(2, '0')}.db`), '');
+		fs.writeFileSync(path.join(backups, 'moja-kopia.db'), '');
+		getDb();
+		const names = fs.readdirSync(backups);
+		expect(names.filter((name) => name.startsWith('invoiceos-'))).toHaveLength(30);
+		expect(names).toContain('moja-kopia.db');
+		expect(names).not.toContain('invoiceos-2020-01-01.db');
+	});
+
+	test('uses the local calendar day', () => {
+		expect(todayISO(new Date(2027, 0, 1, 0, 30))).toBe('2027-01-01');
+	});
+
+	test('finds customers without regard to case or accents', () => {
+		createCustomer({ ...customerInput, name: 'Štúdio Ľalia' });
+		for (const search of ['štúdio', 'studio', 'ĽALIA']) expect(listCustomers({ search })).toHaveLength(1);
+	});
+
+	test('shows totals on a draft before it is issued', () => {
+		const customer = createCustomer(customerInput);
+		expect(createInvoice({ ...base, customerId: customer.id }).totals.totalCents).toBe(12_300);
+	});
+
+	test('taking back a payment reopens the invoice', () => {
+		const customer = createCustomer(customerInput);
+		const invoice = issueInvoice(createInvoice({ ...base, customerId: customer.id }).id)!;
+		addPayment(invoice.id, { amountCents: 12_300, date: '2026-07-06', note: '' });
+		expect(getInvoice(invoice.id)?.status).toBe('paid');
+		deletePayment(invoice.id, listPayments(invoice.id)[0].id);
+		expect(getInvoice(invoice.id)).toMatchObject({ status: 'issued', paidCents: 0 });
+	});
+
+	test('dashboard never adds different currencies together', () => {
+		const customer = createCustomer(customerInput);
+		issueInvoice(createInvoice({ ...base, customerId: customer.id }).id);
+		issueInvoice(createInvoice({ ...base, customerId: customer.id, currency: 'CZK' }).id);
+		expect(getDashboardStats('2026-07-05', 'EUR')).toMatchObject({ unpaidCents: 12_300, hasOtherCurrencies: true });
+	});
+
+	test('an accepted quote can still become an invoice', () => {
+		const customer = createCustomer(customerInput);
+		const quote = issueQuote(createQuote({ ...base, customerId: customer.id, validUntil: '2026-07-19' }).id)!;
+		setQuoteStatus(quote.id, 'accepted');
+		expect(convertQuoteToInvoice(quote.id).status).toBe('draft');
 	});
 });

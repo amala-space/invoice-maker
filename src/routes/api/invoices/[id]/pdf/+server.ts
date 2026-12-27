@@ -18,7 +18,8 @@ export const GET: RequestHandler = async ({ params, url }) => {
 				'cache-control': 'no-store'
 			}
 		});
-	} catch {
+	} catch (cause) {
+		console.error('PDF generation failed', cause);
 		redirect(303, `/invoices/${invoice.id}/print`);
 	}
 };

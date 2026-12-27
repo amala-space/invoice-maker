@@ -34,6 +34,44 @@ export function parseItems(data: FormData): LineItem[] {
 		.filter((item) => item.description);
 }
 
+function isCalendarDate(value: string): boolean {
+	if (!/^20\d{2}-\d{2}-\d{2}$/.test(value)) return false;
+	const date = new Date(`${value}T12:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * First problem with the submitted rows or dates, or null. `parseItems` drops rows without a
+ * description and coerces bad numbers to zero, so without this an amount could vanish unnoticed.
+ */
+export function documentProblem(data: FormData, dates: Record<string, string>): string | null {
+	for (const [key, label] of Object.entries(dates)) {
+		if (!isCalendarDate(text(data, key))) return `${label}: zadajte platný dátum.`;
+	}
+	const column = (key: string) => data.getAll(key).map((value) => String(value).trim());
+	const prices = column('itemPrice');
+	const quantities = column('itemQuantity');
+	const discounts = column('itemDiscount');
+	const rates = column('itemVatRate');
+	let filled = 0;
+	for (const [index, description] of column('itemDescription').entries()) {
+		const row = `Položka ${index + 1}`;
+		if (!description) {
+			if (Number(prices[index] || 0) !== 0) return `${row}: chýba popis.`;
+			continue;
+		}
+		filled++;
+		const quantity = Number(quantities[index] || NaN);
+		if (!Number.isFinite(quantity) || quantity <= 0) return `${row}: množstvo musí byť väčšie ako 0.`;
+		if (!Number.isFinite(Number(prices[index] || NaN))) return `${row}: zadajte cenu.`;
+		const discount = Number(discounts[index] || 0);
+		if (!(discount >= 0 && discount <= 100)) return `${row}: zľava musí byť od 0 do 100 %.`;
+		const rate = Number(rates[index] || 0);
+		if (!(rate >= 0 && rate <= 100)) return `${row}: DPH musí byť od 0 do 100 %.`;
+	}
+	return filled ? null : 'Pridajte aspoň jednu položku.';
+}
+
 export function vatMode(data: FormData, key = 'vatMode'): VatMode {
 	const value = text(data, key);
 	return value === 'vat' || value === 'reverse_charge' ? value : 'non_vat';

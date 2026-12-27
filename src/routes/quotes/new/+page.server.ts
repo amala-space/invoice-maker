@@ -1,8 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
-import { listCustomers } from '$lib/server/repos/customers';
+import { documentProblem, parseCustomerSelection, parseItems, text, vatMode } from '$lib/server/forms';
 import { createQuote, issueQuote } from '$lib/server/repos/quotes';
-import { getInvoiceDefaults, getQuoteDefaults } from '$lib/server/repos/settings';
+import { getCompany, getInvoiceDefaults, getQuoteDefaults, supplierProblem } from '$lib/server/repos/settings';
 import { todayISO } from '$lib/server/db';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -15,7 +14,7 @@ function addDays(date: string, days: number): string {
 export const load: PageServerLoad = () => {
 	const today = todayISO();
 	return {
-		customers: listCustomers(),
+		vatMode: getCompany().vatMode,
 		invoiceDefaults: getInvoiceDefaults(),
 		quoteDefaults: getQuoteDefaults(),
 		today,
@@ -33,13 +32,19 @@ export const actions: Actions = {
 		} catch {
 			return fail(400, { message: 'Vyberte uloženého zákazníka alebo firmu z registra.' });
 		}
-		if (!items.length) return fail(400, { message: 'Pridajte aspoň jednu položku.' });
+		const problem = documentProblem(data, { issueDate: 'Dátum vystavenia', validUntil: 'Platná do' });
+		if (problem) return fail(400, { message: problem });
+		const mode = vatMode(data);
+		if (text(data, 'intent') === 'issue') {
+			const missing = supplierProblem(mode);
+			if (missing) return fail(400, { message: missing });
+		}
 		const quote = createQuote({
 			...customer,
 			currency: text(data, 'currency') || 'EUR',
 			issueDate: text(data, 'issueDate'),
 			validUntil: text(data, 'validUntil'),
-			vatMode: vatMode(data),
+			vatMode: mode,
 			items,
 			note: text(data, 'note')
 		});
